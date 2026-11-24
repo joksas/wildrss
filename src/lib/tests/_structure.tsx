@@ -1,3 +1,4 @@
+import { findClosestMatch } from "../closest_match";
 import type { XML } from "../feed";
 import {
 	ELEMENTS,
@@ -37,7 +38,16 @@ export function checkStructure(xml: XML): StructureFindings {
 				const intended = _findIgnoringCase(Object.keys(ELEMENTS), name);
 				if (intended && isElementName(intended))
 					report(getHomeOwner(intended), _wrongCaseTag(name, intended, path));
-				else report(placement.owner, _unrecognizedTag(name, parent, path));
+				else
+					report(
+						placement.owner,
+						_unrecognizedTag(
+							name,
+							parent,
+							findClosestMatch(name, Object.keys(ELEMENTS)),
+							path,
+						),
+					);
 				return;
 			}
 			case "misplaced":
@@ -106,6 +116,7 @@ function _wrongCaseTag(name: string, intended: string, path: Path): TestOutput {
 function _unrecognizedTag(
 	name: string,
 	parent: string,
+	closest: string | undefined,
 	path: Path,
 ): TestOutput {
 	const prefix = name.includes(":") ? name.slice(0, name.indexOf(":")) : "";
@@ -122,6 +133,11 @@ function _unrecognizedTag(
 					</>
 				)}{" "}
 				- apps will likely ignore it in <code>{`<${parent}>`}</code>
+				{closest && (
+					<>
+						. Did you mean <code>{`<${closest}>`}</code>?
+					</>
+				)}
 			</>
 		),
 		anchors: [{ kind: "element", path }],
@@ -167,6 +183,7 @@ function _checkAttributes(
 
 		const anchors = [{ kind: "attribute", path, name: attribute }] as const;
 		const intended = _findIgnoringCase(known, attribute);
+		const closest = findClosestMatch(attribute, known);
 		outputs.push(
 			intended
 				? {
@@ -185,6 +202,11 @@ function _checkAttributes(
 							<>
 								<code>{`<${name}>`}</code> has no <code>{attribute}</code>{" "}
 								attribute - apps will likely ignore it
+								{closest && (
+									<>
+										. Did you mean <code>{closest}</code>?
+									</>
+								)}
 							</>
 						),
 						anchors: [...anchors],

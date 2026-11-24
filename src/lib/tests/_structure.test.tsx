@@ -55,6 +55,25 @@ describe("checkStructure", () => {
 		]);
 	});
 
+	it("suggests the intended name for a misspelled tag and attribute", () => {
+		expect(
+			summarize(
+				run(
+					'<podcast:fundng url="https://a.test">F</podcast:fundng><itunes:image hreff="https://a.test/a.jpg"/>',
+				),
+			),
+		).toEqual([
+			[
+				"podcast:namespace",
+				"<podcast:fundng> is not part of the podcast namespace - apps will likely ignore it in <channel>. Did you mean <podcast:funding>?",
+			],
+			[
+				"itunes:image",
+				"<itunes:image> has no hreff attribute - apps will likely ignore it. Did you mean href?",
+			],
+		]);
+	});
+
 	it("reports a misplaced tag to its own test and marks it", () => {
 		const findings = run(
 			"<itunes:owner><itunes:name>N</itunes:name><itunes:new-feed-url>https://b.test</itunes:new-feed-url></itunes:owner>",

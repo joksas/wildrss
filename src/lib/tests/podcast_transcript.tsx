@@ -1,3 +1,4 @@
+import { findClosestMatch } from "../closest_match";
 import { formatInteger } from "../number";
 import type { Test, TestArgs, TestOutput } from "./_index";
 import {
@@ -94,7 +95,9 @@ function _checkType(value: string | undefined): UnanchoredOutput[] {
 	const type = value.trim().toLowerCase();
 	if ((TRANSCRIPT_TYPES as readonly string[]).includes(type)) return [];
 
-	const correction = TRANSCRIPT_TYPE_CORRECTIONS[type];
+	const correction =
+		TRANSCRIPT_TYPE_CORRECTIONS[type] ??
+		findClosestMatch(type, TRANSCRIPT_TYPES);
 	return [
 		{
 			status: "warn",

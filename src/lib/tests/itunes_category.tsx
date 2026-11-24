@@ -1,3 +1,4 @@
+import { findClosestMatch } from "../closest_match";
 import type { XML } from "../feed";
 import { formatInteger } from "../number";
 import type { Path, Test, TestArgs, TestOutput } from "./_index";
@@ -218,7 +219,7 @@ function _checkCategory(name: string | undefined): UnanchoredOutput[] {
 			},
 		];
 
-	return [_unrecognized(name, "category")];
+	return [_unrecognized(name, "category", CATEGORY_NAMES)];
 }
 
 /** Validate a subcategory name against the subcategories of its parent */
@@ -280,7 +281,7 @@ function _checkSubcategory(
 			},
 		];
 
-	return [_unrecognized(name, `subcategory of ${parent}`)];
+	return [_unrecognized(name, `subcategory of ${parent}`, CATEGORIES[parent])];
 }
 
 /** Warn about tags beyond the number that Apple Podcasts reads, noting the role of each tag */
@@ -333,12 +334,23 @@ function _wrongCase(name: string, expected: string): UnanchoredOutput {
 	};
 }
 
-function _unrecognized(name: string, kind: string): UnanchoredOutput {
+function _unrecognized(
+	name: string,
+	kind: string,
+	names: readonly string[],
+): UnanchoredOutput {
+	const closest = findClosestMatch(name, names);
 	return {
 		status: "error",
 		message: (
 			<>
 				<code>{name}</code> is not an Apple Podcasts {kind}
+				{closest && (
+					<>
+						{" "}
+						- did you mean <code>{closest}</code>?
+					</>
+				)}
 			</>
 		),
 	};

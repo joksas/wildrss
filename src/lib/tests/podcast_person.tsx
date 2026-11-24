@@ -1,3 +1,4 @@
+import { findClosestMatch } from "../closest_match";
 import type { XML } from "../feed";
 import { formatInteger } from "../number";
 import type { Path, Test, TestArgs, TestOutput } from "./_index";
@@ -175,10 +176,15 @@ function _checkName(text: string | undefined): UnanchoredOutput[] {
 
 function _checkGroup(value: string | undefined): UnanchoredOutput[] {
 	if (value === undefined || _isGroup(_normalize(value))) return [];
+	const closest = findClosestMatch(value, Object.keys(TAXONOMY));
 	return [
 		{
 			status: "warn",
-			message: (
+			message: closest ? (
+				<>
+					Unknown group - did you mean <code>{closest}</code>?
+				</>
+			) : (
 				<>
 					Unknown group <code>{value}</code> - expected one of the Podcast
 					Taxonomy groups: <code>{Object.keys(TAXONOMY).join(", ")}</code>
@@ -196,11 +202,16 @@ function _checkRole(
 	const group = _normalize(groupValue ?? DEFAULT_GROUP);
 	const groupsWithRole = _groupsWithRole(role);
 
-	if (groupsWithRole.length === 0)
+	if (groupsWithRole.length === 0) {
+		const closest = findClosestMatch(role, Object.values(TAXONOMY).flat());
 		return [
 			{
 				status: "warn",
-				message: (
+				message: closest ? (
+					<>
+						Unknown role - did you mean <code>{closest}</code>?
+					</>
+				) : (
 					<>
 						Unknown role <code>{roleValue}</code> - expected a role from the
 						Podcast Taxonomy, such as <code>host</code>, <code>guest</code> or{" "}
@@ -209,6 +220,7 @@ function _checkRole(
 				),
 			},
 		];
+	}
 	if (!_isGroup(group) || groupsWithRole.includes(group)) return [];
 
 	return [

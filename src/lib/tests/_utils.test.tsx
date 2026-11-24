@@ -1,8 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ZodError } from "zod";
+import * as z from "zod";
 import type { Path, TestOutput } from "./_index";
-import { checkMimeType, mergeRepeatedOutputs } from "./_utils";
+import {
+	checkMimeType,
+	checkOption,
+	checkSchema,
+	mergeRepeatedOutputs,
+	type UnanchoredOutput,
+} from "./_utils";
 
 function descriptionPath(item: number): Path {
 	return [
@@ -63,14 +69,17 @@ describe("mergeRepeatedOutputs", () => {
 	});
 });
 
+/** Plain text of each output message */
+function plain(outputs: UnanchoredOutput[]): string[] {
+	return outputs.map(({ message }) =>
+		message instanceof z.ZodError
+			? message.message
+			: renderToStaticMarkup(<span>{message}</span>).replace(/<[^>]+>/g, ""),
+	);
+}
+
 describe("checkMimeType", () => {
-	function messages(value: string): string[] {
-		return checkMimeType(value).map(({ message }) =>
-			message instanceof ZodError
-				? message.message
-				: renderToStaticMarkup(<span>{message}</span>).replace(/<[^>]+>/g, ""),
-		);
-	}
+	const messages = (value: string) => plain(checkMimeType(value));
 
 	it.each([
 		"application/x-mpegURL",
@@ -99,5 +108,37 @@ describe("checkMimeType", () => {
 
 	it("reports a well-formed unknown type without a suggestion", () => {
 		expect(messages("foo/bar")).toEqual(["Unrecognized MIME type"]);
+	});
+});
+
+describe("checkOption", () => {
+	const SHOW_TYPES = ["episodic", "serial"];
+
+	it("accepts an option in a different case only when told to ignore case", () => {
+		expect(checkOption("Serial", SHOW_TYPES, { ignoreCase: true })).toEqual([]);
+		expect(plain(checkOption("Serial", SHOW_TYPES))).toEqual([
+			"Unrecognized value - did you mean serial?",
+		]);
+	});
+
+	it("suggests the intended option for a typo", () => {
+		expect(plain(checkOption("serail", SHOW_TYPES))).toEqual([
+			"Unrecognized value - did you mean serial?",
+		]);
+	});
+
+	it("lists the options when none is close", () => {
+		expect(plain(checkOption("weekly", ["full", "trailer", "bonus"]))).toEqual([
+			"Expected full, trailer or bonus",
+		]);
+	});
+
+	it("handles enum schemas through checkSchema", () => {
+		expect(
+			plain(checkSchema(z.enum(["pending", "live", "ended"]), "endd")),
+		).toEqual(["Unrecognized value - did you mean ended?"]);
+		expect(plain(checkSchema(z.enum(["yes", "no"]), undefined))).toEqual([
+			"Expected yes or no",
+		]);
 	});
 });

@@ -1,3 +1,4 @@
+import { findClosestMatch } from "../closest_match";
 import type { Path, Test, TestArgs } from "./_index";
 import {
 	CHANNEL_PATH,
@@ -132,11 +133,17 @@ function _checkRule(rule: string): UnanchoredOutput[] {
 				),
 			},
 		];
-	if (!frequency || !FREQUENCIES.includes(frequency.toUpperCase()))
+	if (!frequency || !FREQUENCIES.includes(frequency.toUpperCase())) {
+		const closest = frequency && findClosestMatch(frequency, FREQUENCIES);
 		return [
 			{
 				status: "error",
-				message: (
+				message: closest ? (
+					<>
+						Unrecognized <code>FREQ</code> value - did you mean{" "}
+						<code>{closest}</code>?
+					</>
+				) : (
 					<>
 						A recurrence rule needs <code>FREQ</code> set to one of{" "}
 						{FREQUENCIES.join(", ")}
@@ -144,6 +151,7 @@ function _checkRule(rule: string): UnanchoredOutput[] {
 				),
 			},
 		];
+	}
 	if (parts.has("COUNT") && parts.has("UNTIL"))
 		return [
 			{

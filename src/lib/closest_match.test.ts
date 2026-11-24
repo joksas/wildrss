@@ -34,6 +34,12 @@ describe("findClosestMatch", () => {
 		expect(findClosestMatch("UK", ["UA", "GB"])).toBeUndefined();
 	});
 
+	it("treats repeated candidates as one rather than a tie", () => {
+		expect(findClosestMatch("producr", ["producer", "guest", "producer"])).toBe(
+			"producer",
+		);
+	});
+
 	it("rejects a tie between equally close candidates", () => {
 		expect(
 			findClosestMatch("audio/mp", ["audio/mp3", "audio/mp4"]),

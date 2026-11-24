@@ -125,10 +125,9 @@ function _checkAttribute<E extends ElementName>(
 		for (const output of validator({ text: tag["@text"], attributes }))
 			outputs.push(_anchor(output, anchor));
 
-	const error =
-		value === undefined ? undefined : schema?.safeParse(value).error;
-	if (error)
-		outputs.push({ status: "error", message: error, anchors: [anchor] });
+	if (schema && value !== undefined)
+		for (const output of checkSchema(schema, value))
+			outputs.push(_anchor(output, anchor));
 
 	return outputs;
 }
@@ -268,13 +267,52 @@ export function countTags(
 	);
 }
 
-/** An error output when the value does not match the schema */
+/** An error output when the value does not match the schema, suggesting the intended option of an enum */
 export function checkSchema(
 	schema: z.ZodType,
 	value: string | undefined,
 ): UnanchoredOutput[] {
+	if (schema instanceof z.ZodEnum)
+		return checkOption(value ?? "", schema.options as string[]);
 	const error = schema.safeParse(value).error;
 	return error ? [{ status: "error", message: error }] : [];
+}
+
+/** An error when the value is not one of the options, suggesting the option most likely intended */
+export function checkOption(
+	value: string | undefined,
+	options: readonly string[],
+	{ ignoreCase = false }: { ignoreCase?: boolean } = {},
+): UnanchoredOutput[] {
+	if (value === undefined) return [];
+	const normalize = (option: string) =>
+		ignoreCase ? option.toLowerCase() : option;
+	if (options.some((option) => normalize(option) === normalize(value)))
+		return [];
+
+	const closest = findClosestMatch(value, options);
+	return [
+		{
+			status: "error",
+			message: closest ? (
+				<>
+					Unrecognized value - did you mean <code>{closest}</code>?
+				</>
+			) : (
+				<>Expected {formatOptions(options)}</>
+			),
+		},
+	];
+}
+
+/** Options as code joined with commas and a final "or" */
+export function formatOptions(options: readonly string[]): ReactNode {
+	return options.map((option, i) => (
+		<span key={option}>
+			{i === 0 ? "" : i === options.length - 1 ? " or " : ", "}
+			<code>{option}</code>
+		</span>
+	));
 }
 
 export const NONEMPTY = z.string().trim().nonempty();

@@ -1,5 +1,5 @@
 import type { Test, TestArgs, TestOutput } from "./_index";
-import { CHANNEL_PATH, checkTag, getParents } from "./_utils";
+import { CHANNEL_PATH, checkOption, checkTag, getParents } from "./_utils";
 
 const TYPES = ["episodic", "serial"];
 
@@ -12,24 +12,18 @@ export default {
 		const type = types?.at(0)?.["@text"]?.trim().toLowerCase();
 		const outputs = checkTag(types, "itunes:type", CHANNEL_PATH, {
 			limits: { min: 0, max: 1 },
-			text: ({ text }) =>
-				TYPES.includes(text?.trim().toLowerCase() ?? "")
-					? [
-							{
-								status: "info",
-								message: `Show type is ${text?.trim().toLowerCase()}`,
-							},
-						]
-					: [
-							{
-								status: "error",
-								message: (
-									<>
-										Expected <code>episodic</code> or <code>serial</code>
-									</>
-								),
-							},
-						],
+			text: ({ text }) => {
+				const problems = checkOption(text?.trim() ?? "", TYPES, {
+					ignoreCase: true,
+				});
+				if (problems.length > 0) return problems;
+				return [
+					{
+						status: "info",
+						message: `Show type is ${text?.trim().toLowerCase()}`,
+					},
+				];
+			},
 		});
 		if (!types?.length)
 			outputs.push({

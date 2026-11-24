@@ -1,6 +1,6 @@
 import { formatInteger } from "../number";
 import type { Test, TestArgs } from "./_index";
-import { checkTagAtLevels, ITEM_LEVELS } from "./_utils";
+import { checkOption, checkTagAtLevels, ITEM_LEVELS } from "./_utils";
 
 const TYPES = ["full", "trailer", "bonus"] as const;
 type EpisodeType = (typeof TYPES)[number];
@@ -23,17 +23,7 @@ export default {
 					counts[type]++;
 					return [];
 				}
-				return [
-					{
-						status: "error",
-						message: (
-							<>
-								Expected <code>full</code>, <code>trailer</code> or{" "}
-								<code>bonus</code>
-							</>
-						),
-					},
-				];
+				return checkOption(text?.trim() ?? "", TYPES, { ignoreCase: true });
 			},
 		});
 		const special = (["trailer", "bonus"] as const).filter(

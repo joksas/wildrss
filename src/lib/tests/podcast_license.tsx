@@ -1,3 +1,4 @@
+import { findClosestMatch } from "../closest_match";
 import { WebURL } from "../url";
 import type { Test, TestArgs } from "./_index";
 import {
@@ -36,10 +37,16 @@ function _checkLicense(
 	const problems = [...checkSchema(NONEMPTY, text)];
 	if (problems.length > 0 || url !== undefined) return problems;
 	if (KNOWN_LICENSES.includes(text?.trim().toLowerCase() ?? "")) return [];
+	const closest = findClosestMatch(text ?? "", KNOWN_LICENSES);
 	return [
 		{
 			status: "warn",
-			message: (
+			message: closest ? (
+				<>
+					Unrecognized license - did you mean <code>{closest}</code>? Custom
+					licenses must give a <code>url</code>
+				</>
+			) : (
 				<>
 					Not in the namespace's license list - custom licenses must give a{" "}
 					<code>url</code>

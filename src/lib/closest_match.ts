@@ -38,7 +38,8 @@ export function findClosestMatch(
 			best = candidate;
 			bestDistance = distance;
 			tied = false;
-		} else if (distance === bestDistance) tied = true;
+		} else if (distance === bestDistance && normalized !== best?.toLowerCase())
+			tied = true;
 	}
 	return tied ? undefined : best;
 }

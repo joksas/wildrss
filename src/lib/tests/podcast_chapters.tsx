@@ -66,8 +66,7 @@ function _checkType(value: string | undefined): UnanchoredOutput[] {
 			status: "warn",
 			message: (
 				<>
-					Expected <code>{CHAPTERS_TYPE}</code> - found <code>{value}</code>.
-					The specification names this type for JSON chapter files
+					Expected <code>{CHAPTERS_TYPE}</code> - found <code>{value}</code>
 				</>
 			),
 		},

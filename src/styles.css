@@ -137,18 +137,6 @@
     transition: height 220ms var(--ease-out-strong);
 }
 
-/* Verdict icons settle in, staggered by inline transition-delay */
-.verdict-reveal {
-    transition:
-        opacity 200ms var(--ease-out-strong),
-        transform 200ms var(--ease-out-strong);
-
-    @starting-style {
-        opacity: 0;
-        transform: scale(0.9);
-    }
-}
-
 /* Feed masthead enters once per validation */
 .masthead-reveal {
     transition:
@@ -166,7 +154,6 @@
         transition: none;
     }
 
-    .verdict-reveal,
     .masthead-reveal {
         transition-property: opacity;
 

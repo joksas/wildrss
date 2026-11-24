@@ -13,13 +13,11 @@ export function TestGroupDisplay({
 	group,
 	progress,
 	xml,
-	startIndex,
 }: {
 	tests: Test[];
 	group: TestGroup;
 	progress: (key: TestKey) => TestProgress;
 	xml: XML | undefined;
-	startIndex: number;
 }) {
 	const groupTests = tests.filter((test) => test.group === group);
 
@@ -28,10 +26,9 @@ export function TestGroupDisplay({
 			<h2 className="border-ink -mx-2 border-b-2 px-2 pb-2 font-serif text-xl leading-tight font-semibold">
 				{getTestGroupName(group)}
 			</h2>
-			{groupTests.map((test, i) => (
+			{groupTests.map((test) => (
 				<TestResultDisplay
 					key={test.key}
-					index={startIndex + i}
 					xml={xml}
 					test={test}
 					progress={progress(test.key)}

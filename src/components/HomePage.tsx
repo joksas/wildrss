@@ -223,7 +223,6 @@ export function HomePage() {
 								tests={TESTS}
 								group={group}
 								xml={xml}
-								startIndex={TESTS.findIndex((test) => test.group === group)}
 							/>
 						))}
 					</div>

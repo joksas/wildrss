@@ -28,12 +28,10 @@ export function TestResultDisplay({
 	xml,
 	test,
 	progress,
-	index,
 }: {
 	xml: XML | undefined;
 	test: Test;
 	progress: TestProgress;
-	index: number;
 }) {
 	const outputs =
 		progress.phase === "complete"
@@ -54,11 +52,9 @@ export function TestResultDisplay({
 					className={`focus-visible:bg-paper-deep -mx-2 flex h-12 w-[calc(100%+1rem)] items-center gap-3 px-2 text-left outline-none ${expandable ? "cursor-pointer" : "cursor-default"}`}
 				>
 					<TestResultIcon
-						key={outputs ? "resolved" : "pending"}
 						outputs={outputs}
 						size={20}
-						className={running ? "animate-spin" : "verdict-reveal"}
-						style={{ transitionDelay: `${index * 40}ms` }}
+						className={running ? "animate-spin" : undefined}
 					/>
 					<span className="min-w-0 grow truncate text-base leading-6 font-medium [&_code]:font-normal">
 						{test.name}

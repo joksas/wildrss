@@ -1,28 +1,24 @@
 import type { XML } from "@/lib/feed";
 import {
 	getTestGroupName,
-	sortTestOutputs,
 	type Test,
 	type TestGroup,
-	type TestOutput,
-	type ValidationState,
+	type TestKey,
 } from "@/lib/tests/_index";
-import { TestResultDisplay } from "./TestResultDisplay";
+import { type TestProgress, TestResultDisplay } from "./TestResultDisplay";
 
 /** A titled ledger of tests belonging to one namespace */
 export function TestGroupDisplay({
 	tests,
 	group,
-	results,
+	progress,
 	xml,
-	state,
 	startIndex,
 }: {
 	tests: Test[];
 	group: TestGroup;
-	results: Record<string, TestOutput[]>;
+	progress: (key: TestKey) => TestProgress;
 	xml: XML | undefined;
-	state: ValidationState;
 	startIndex: number;
 }) {
 	const groupTests = tests.filter((test) => test.group === group);
@@ -37,9 +33,8 @@ export function TestGroupDisplay({
 					key={test.key}
 					index={startIndex + i}
 					xml={xml}
-					state={state}
 					test={test}
-					outputs={sortTestOutputs(results[test.key])}
+					progress={progress(test.key)}
 				/>
 			))}
 		</section>

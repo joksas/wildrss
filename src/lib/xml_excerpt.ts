@@ -1,6 +1,6 @@
 import type { XML } from "@/lib/feed";
-import type { Occurrence, Path } from "@/lib/tests/_index";
 import { formatInteger } from "@/lib/number";
+import type { Anchor, Path } from "@/lib/tests/_index";
 
 /** XML source text with the character ranges to mark */
 export type XmlExcerpt = {
@@ -8,16 +8,19 @@ export type XmlExcerpt = {
 	marks: [start: number, end: number][];
 };
 
-type ExcerptOptions = {
-	attribute?: string;
-	text?: boolean;
-	limit?: number;
-};
+/** What to mark on an element */
+type Target =
+	| { kind: "element" }
+	| { kind: "text" }
+	| { kind: "attribute"; name: string }
+	| { kind: "absentAttribute"; name: string }
+	| { kind: "absentElement"; name: string };
 
 type PathNode = {
 	tag: string;
 	index: number;
-	note?: string;
+	notes: string[];
+	targets: Target[];
 	children: Map<string, PathNode>;
 };
 
@@ -29,18 +32,18 @@ const ITEM_CONTEXT_TAGS = ["title", "guid"];
 const TEXT_LIMIT = 120;
 const CHILD_LIMIT = 5;
 
-/** Render the elements at the given occurrences as one XML excerpt, printing shared ancestors once */
+/** Render the elements at the given anchors as one XML excerpt, printing shared ancestors once */
 export function buildXmlExcerpt(
 	root: XML,
-	occurrences: Occurrence[],
-	options: ExcerptOptions = {},
+	anchors: Anchor[],
+	options: { limit?: number } = {},
 ): XmlExcerpt {
-	const { attribute, text, limit = occurrences.length } = options;
-	const shown = occurrences.slice(0, limit);
-	const omitted = occurrences.length - shown.length;
+	const { limit = anchors.length } = options;
+	const shown = anchors.slice(0, limit);
+	const omitted = anchors.length - shown.length;
 	const tree = _buildTree(shown);
 	const anchorDepth =
-		omitted > 0 ? _sharedPrefixLength(occurrences.map(({ path }) => path)) : -1;
+		omitted > 0 ? _sharedPrefixLength(anchors.map(_elementPath)) : -1;
 
 	let code = "";
 	const marks: XmlExcerpt["marks"] = [];
@@ -58,50 +61,75 @@ export function buildXmlExcerpt(
 		code += "\n";
 	}
 
-	function attributes(element: XML, isLeaf: boolean): Part[] {
+	/** Opening tag, marked whole for an element target or per attribute for attribute targets */
+	function openingTag(
+		tag: string,
+		element: XML,
+		targets: Target[],
+		ending: ">" | " />",
+	): Part[] {
+		const markedNames = targets.flatMap((target) =>
+			target.kind === "attribute" ? [target.name] : [],
+		);
 		const record = element["@attributes"]?.[0] ?? {};
 		const keys = Object.keys(record);
-		const ordered =
-			attribute && keys.includes(attribute)
-				? [attribute, ...keys.filter((key) => key !== attribute)]
-				: keys;
-		return ordered.flatMap((key) => {
+		const ordered = [
+			...markedNames.filter((name) => keys.includes(name)),
+			...keys.filter((key) => !markedNames.includes(key)),
+		];
+		const markWhole = targets.some(
+			(target) =>
+				target.kind === "element" ||
+				(target.kind === "text" && !_hasText(element)),
+		);
+
+		const parts: Part[] = [`<${tag}`];
+		for (const key of ordered) {
 			const source = `${key}="${_escapeAttribute(record[key] ?? "")}"`;
-			return isLeaf && key === attribute
-				? [" ", { marked: source }]
-				: ` ${source}`;
-		});
+			parts.push(
+				" ",
+				!markWhole && markedNames.includes(key) ? { marked: source } : source,
+			);
+		}
+		parts.push(ending);
+		return markWhole ? [{ marked: parts.join("") }] : parts;
 	}
 
-	/** Print a whole element with its descendants, marking it when it is the target */
+	/** Print a whole element with its descendants */
 	function whole(
 		tag: string,
 		element: XML,
 		depth: number,
-		isTarget: boolean,
+		targets: Target[],
 	): void {
-		const attrs = attributes(element, isTarget);
 		const children = _childElements(element);
 		const value = element["@text"]?.trim();
 		if (children.length > 0) {
-			line(depth, [`<${tag}`, ...attrs, ">"]);
+			line(depth, openingTag(tag, element, targets, ">"));
 			for (const [childTag, child] of children.slice(0, CHILD_LIMIT))
-				whole(childTag, child, depth + 1, false);
+				whole(childTag, child, depth + 1, []);
 			if (children.length > CHILD_LIMIT)
 				line(depth + 1, [_omissionComment(children.length - CHILD_LIMIT)]);
 			line(depth, [`</${tag}>`]);
-		} else if (!value) line(depth, [`<${tag}`, ...attrs, " />"]);
-		else {
-			const content = _excerptText(value);
-			const marked = isTarget && text;
-			line(depth, [
-				`<${tag}`,
-				...attrs,
-				">",
-				marked ? { marked: content } : content,
-				`</${tag}>`,
-			]);
+			return;
 		}
+		if (!value) {
+			line(depth, openingTag(tag, element, targets, " />"));
+			return;
+		}
+		const content = _excerptText(value);
+		const markText = targets.some((target) => target.kind === "text");
+		const opening = openingTag(tag, element, targets, ">");
+		const wholeMarked = opening.length === 1 && typeof opening[0] !== "string";
+		if (wholeMarked) {
+			line(depth, [{ marked: `${_partText(opening)}${content}</${tag}>` }]);
+			return;
+		}
+		line(depth, [
+			...opening,
+			markText ? { marked: content } : content,
+			`</${tag}>`,
+		]);
 	}
 
 	function itemContext(element: XML, node: PathNode, depth: number): void {
@@ -120,30 +148,45 @@ export function buildXmlExcerpt(
 		onAnchorChain: boolean,
 	): void {
 		const element = parent[node.tag]?.at(node.index);
-		const isLeaf = node.children.size === 0;
 		if (!element) {
-			if (isLeaf) line(depth, [{ marked: _absenceComment(node.tag) }]);
+			line(depth, [{ marked: _comment(`no <${node.tag}> tag`) }]);
 			return;
 		}
-		const isAnchor = onAnchorChain && depth === anchorDepth - 1;
+		for (const note of node.notes) line(depth, [_comment(note)]);
+		for (const target of node.targets)
+			if (target.kind === "absentAttribute")
+				line(depth, [{ marked: _comment(`no ${target.name} attribute`) }]);
+
+		const absentChildren = node.targets.flatMap((target) =>
+			target.kind === "absentElement" ? [target.name] : [],
+		);
 		const isItem = ITEM_TAGS.has(node.tag);
-		if (node.note) line(depth, [_comment(node.note)]);
-
-		if (isLeaf && !isItem) {
-			whole(node.tag, element, depth, true);
+		const isContainer =
+			node.children.size > 0 || isItem || absentChildren.length > 0;
+		if (!isContainer) {
+			whole(node.tag, element, depth, node.targets);
 			return;
 		}
 
-		const hideAttributes = node.tag === "rss" && !isLeaf;
-		line(depth, [
-			`<${node.tag}`,
-			...(hideAttributes ? [] : attributes(element, isLeaf)),
-			">",
-		]);
+		const showAttributes = node.tag !== "rss" || node.targets.length > 0;
+		// A container prints no text, so a text target marks its opening tag instead
+		const targets = node.targets.map(
+			(target): Target =>
+				target.kind === "text" ? { kind: "element" } : target,
+		);
+		line(
+			depth,
+			showAttributes
+				? openingTag(node.tag, element, targets, ">")
+				: [`<${node.tag}>`],
+		);
 		if (isItem) itemContext(element, node, depth + 1);
 		for (const child of node.children.values())
 			emit(element, child, depth + 1, onAnchorChain && depth < anchorDepth - 1);
-		if (isAnchor) line(depth + 1, [_omissionComment(omitted)]);
+		for (const name of absentChildren)
+			line(depth + 1, [{ marked: _comment(`no <${name}> tag`) }]);
+		if (onAnchorChain && depth === anchorDepth - 1)
+			line(depth + 1, [_omissionComment(omitted)]);
 		line(depth, [`</${node.tag}>`]);
 	}
 
@@ -152,22 +195,41 @@ export function buildXmlExcerpt(
 	return { code: code.trimEnd(), marks };
 }
 
-/** Merge occurrence paths into a tree keyed by tag and index, preserving first-seen order */
-function _buildTree(occurrences: Occurrence[]): Map<string, PathNode> {
+/** Path of the element an anchor marks or, for an absent element, its parent */
+function _elementPath(anchor: Anchor): Path {
+	return anchor.kind === "absentElement" ? anchor.parent : anchor.path;
+}
+
+function _target(anchor: Anchor): Target {
+	switch (anchor.kind) {
+		case "element":
+		case "text":
+			return { kind: anchor.kind };
+		case "attribute":
+		case "absentAttribute":
+		case "absentElement":
+			return { kind: anchor.kind, name: anchor.name };
+	}
+}
+
+/** Merge anchor paths into a tree keyed by tag and index, preserving first-seen order */
+function _buildTree(anchors: Anchor[]): Map<string, PathNode> {
 	const roots = new Map<string, PathNode>();
-	for (const { path, note } of occurrences) {
+	for (const anchor of anchors) {
 		let level = roots;
 		let node: PathNode | undefined;
-		for (const [tag, index] of path) {
+		for (const [tag, index] of _elementPath(anchor)) {
 			const key = `${tag}#${index}`;
 			node = level.get(key);
 			if (!node) {
-				node = { tag, index, children: new Map() };
+				node = { tag, index, notes: [], targets: [], children: new Map() };
 				level.set(key, node);
 			}
 			level = node.children;
 		}
-		if (node && note) node.note = note;
+		if (!node) continue;
+		node.targets.push(_target(anchor));
+		if (anchor.note) node.notes.push(anchor.note);
 	}
 	return roots;
 }
@@ -198,13 +260,18 @@ function _childElements(element: XML): [tag: string, child: XML][] {
 	);
 }
 
-function _omissionComment(count: number): string {
-	return _comment(`${formatInteger(count)} more`);
+function _hasText(element: XML): boolean {
+	return Boolean(element["@text"]?.trim());
 }
 
-/** Placeholder for a tag the feed lacks, at the place it would go */
-function _absenceComment(tag: string): string {
-	return _comment(`no <${tag}> tag`);
+function _partText(parts: Part[]): string {
+	return parts
+		.map((part) => (typeof part === "string" ? part : part.marked))
+		.join("");
+}
+
+function _omissionComment(count: number): string {
+	return _comment(`${formatInteger(count)} more`);
 }
 
 function _comment(content: string): string {

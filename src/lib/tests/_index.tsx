@@ -1,22 +1,76 @@
+import type { ReactNode } from "react";
 import { match } from "ts-pattern";
 import type * as z from "zod";
 import type { XML } from "../feed";
 
-export type ValidationState = "pending" | "fetching" | "parsing" | "testing";
+export const TEST_GROUPS = ["basic", "rss", "itunes", "podcast"] as const;
+export type TestGroup = (typeof TEST_GROUPS)[number];
 
-/** Sort priority */
-const STATUS_PRIORITY: Record<TestOutput["status"], number> = {
-	error: 0,
-	warn: 1,
-	info: 2,
-	"info-optional": 2,
-};
+/** Identifier of every test in the suite */
+export type TestKey =
+	| "fetching"
+	| "permissive-cors"
+	| "rss"
+	| "title"
+	| "description"
+	| "link"
+	| "language"
+	| "enclosure"
+	| "guid"
+	| "pubDate"
+	| "lastBuildDate"
+	| "image"
+	| "other-rss"
+	| "itunes:namespace"
+	| "itunes:image"
+	| "itunes:category"
+	| "explicit"
+	| "itunes:author"
+	| "itunes:owner"
+	| "itunes:title"
+	| "itunes:type"
+	| "itunes:episode"
+	| "itunes:season"
+	| "itunes:episodeType"
+	| "itunes:duration"
+	| "itunes:block"
+	| "itunes:complete"
+	| "itunes:new-feed-url"
+	| "itunes:applepodcastsverify"
+	| "itunes:outdated"
+	| "podcast:namespace"
+	| "podcast:guid"
+	| "podcast:medium"
+	| "podcast:locked"
+	| "podcast:block"
+	| "podcast:funding"
+	| "podcast:image"
+	| "podcast:person"
+	| "podcast:location"
+	| "podcast:license"
+	| "podcast:transcript"
+	| "podcast:chapters"
+	| "podcast:soundbite"
+	| "podcast:season"
+	| "podcast:episode"
+	| "podcast:trailer"
+	| "podcast:alternateEnclosure"
+	| "podcast:value"
+	| "podcast:liveItem"
+	| "podcast:contentLink"
+	| "podcast:chat"
+	| "podcast:socialInteract"
+	| "podcast:podroll"
+	| "podcast:publisher"
+	| "podcast:updateFrequency"
+	| "podcast:podping"
+	| "podcast:txt";
 
 /** Test for an RSS feed */
 export type Test = {
-	key: string;
+	key: TestKey;
 	group: TestGroup;
-	name: React.ReactNode;
+	name: ReactNode;
 	test: (args: TestArgs) => Promise<TestOutput[]>;
 };
 
@@ -29,42 +83,40 @@ export type TestArgs = {
 		time_ms: number;
 		headers: Record<string, string>;
 	};
-	parsing_info?: {
-		success: boolean;
-		time_ms: number;
-	};
 };
 
-/** Test output */
-export type TestOutput = {
-	status: "info" | "info-optional" | "error" | "warn";
-	message: React.ReactNode | z.ZodError;
-	path?: Path;
-	note?: string;
-	occurrences?: Occurrence[];
-	attribute?: string;
-	text?: boolean;
-};
-
-/** Test error path */
+/** Position of an element as tag name and index pairs from the root */
 export type Path = [tag: string, index: number][];
 
-/** One place an output applies, with a measurement the source does not show */
-export type Occurrence = { path: Path; note?: string };
+/** A place in the feed that an output refers to, marked in its excerpt */
+export type Anchor =
+	| { kind: "element"; path: Path; note?: string }
+	| { kind: "attribute"; path: Path; name: string; note?: string }
+	| { kind: "text"; path: Path; note?: string }
+	| { kind: "absentElement"; parent: Path; name: string; note?: string }
+	| { kind: "absentAttribute"; path: Path; name: string; note?: string };
 
-/** Every place an output applies */
-export function getOccurrences(output: TestOutput): Occurrence[] {
-	if (output.occurrences) return output.occurrences;
-	if (output.path) return [{ path: output.path, note: output.note }];
-	return [];
-}
+/** Severity of an output; absent reports an optional feature the feed does not use */
+export type OutputStatus = "error" | "warn" | "info" | "absent";
 
-/** Sort an array of TestOutput objects in-place by status */
-export function sortTestOutputs(
-	outputs: TestOutput[] | undefined,
-): TestOutput[] | undefined {
-	if (!outputs) return undefined;
-	return outputs.sort(
+/** A statement about the feed with every place it applies, or no anchors when it covers the whole feed */
+export type TestOutput = {
+	status: OutputStatus;
+	message: ReactNode | z.ZodError;
+	anchors: Anchor[];
+};
+
+/** Sort priority */
+const STATUS_PRIORITY: Record<OutputStatus, number> = {
+	error: 0,
+	warn: 1,
+	info: 2,
+	absent: 2,
+};
+
+/** Outputs ordered by severity, most severe first */
+export function sortTestOutputs(outputs: TestOutput[]): TestOutput[] {
+	return [...outputs].sort(
 		(a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status],
 	);
 }
@@ -76,13 +128,10 @@ export type TestVerdict = "error" | "warn" | "passed" | "passed-optional";
 export function getTestVerdict(outputs: TestOutput[]): TestVerdict {
 	if (outputs.some((output) => output.status === "error")) return "error";
 	if (outputs.some((output) => output.status === "warn")) return "warn";
-	if (outputs.some((output) => output.status === "info-optional"))
+	if (outputs.some((output) => output.status === "absent"))
 		return "passed-optional";
 	return "passed";
 }
-
-export const TEST_GROUPS = ["basic", "rss", "itunes", "podcast"] as const;
-export type TestGroup = (typeof TEST_GROUPS)[number];
 
 export function getTestGroupName(group: TestGroup): string {
 	return match(group)

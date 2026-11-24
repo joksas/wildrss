@@ -18,7 +18,7 @@ export function TestOutputIcon({
 		twMerge("flex-none", props.className, color);
 
 	return match(status)
-		.with("info", "info-optional", () => (
+		.with("info", "absent", () => (
 			<InfoIcon
 				weight="fill"
 				{...props}

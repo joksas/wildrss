@@ -1,31 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-	TEST_GROUPS,
-	type Test,
-	type TestOutput,
-	type ValidationState,
-} from "@tests/_index";
-import testCORS from "@tests/cors";
-import testDescription from "@tests/description";
-import testFetching from "@tests/fetching";
-import testItunesCategory from "@tests/itunes_category";
-import testItunesDuration from "@tests/itunes_duration";
-import testItunesExplicit from "@tests/itunes_explicit";
-import testItunesImage from "@tests/itunes_image";
-import testItunesNamespace from "@tests/itunes_namespace";
-import testItunesOwner from "@tests/itunes_owner";
-import testLink from "@tests/link";
-import testPodcastChapters from "@tests/podcast_chapters";
-import testPodcastChat from "@tests/podcast_chat";
-import testPodcastGuid from "@tests/podcast_guid";
-import testPodcastLiveItem from "@tests/podcast_live_item";
-import testPodcastNamespace from "@tests/podcast_namespace";
-import testPodcastPerson from "@tests/podcast_person";
-import testPodcastTranscript from "@tests/podcast_transcript";
-import testPodcastValue from "@tests/podcast_value";
-import testRSSEnclosure from "@tests/rss_enclosure";
-import testRSSGUID from "@tests/rss_guid";
-import testTitle from "@tests/title";
+import { TEST_GROUPS, type TestKey, type TestOutput } from "@tests/_index";
+import { TESTS } from "@tests/_suite";
 import { Result, ResultAsync } from "neverthrow";
 import { useQueryState } from "nuqs";
 import { useEffect, useRef, useState } from "react";
@@ -33,6 +8,7 @@ import { useDocumentTitle } from "usehooks-ts";
 import * as z from "zod";
 import { en } from "zod/locales";
 import { TestGroupDisplay } from "@/components/TestGroupDisplay";
+import type { TestProgress } from "@/components/TestResultDisplay";
 import {
 	cancelFeedQueries,
 	fetchFeed,
@@ -48,33 +24,20 @@ import { FeedSearchInput } from "./FeedSearchInput";
 
 z.config(en());
 
-// Constants
-const TESTS: Test[] = [
-	testFetching,
-	testCORS,
+/** Progress of validating one feed URL */
+type Validation =
+	| { phase: "idle" }
+	| { phase: "fetching" | "parsing"; url: string }
+	| { phase: "testing"; url: string; xml: XML }
+	| {
+			phase: "complete";
+			url: string;
+			xml: XML;
+			results: Record<TestKey, TestOutput[]>;
+	  }
+	| { phase: "failed"; url: string; message: string };
 
-	testTitle,
-	testDescription,
-	testRSSEnclosure,
-	testRSSGUID,
-	testLink,
-
-	testItunesNamespace,
-	testItunesExplicit,
-	testItunesImage,
-	testItunesCategory,
-	testItunesDuration,
-	testItunesOwner,
-
-	testPodcastNamespace,
-	testPodcastGuid,
-	testPodcastValue,
-	testPodcastLiveItem,
-	testPodcastChat,
-	testPodcastTranscript,
-	testPodcastChapters,
-	testPodcastPerson,
-];
+const IDLE: Validation = { phase: "idle" };
 
 export function HomePage() {
 	const client = useQueryClient();
@@ -86,18 +49,15 @@ export function HomePage() {
 		serialize: (value: string) => encodeURIComponent(value),
 	});
 	const isProperURL = isWebURL(url);
-	// Start in the loading state when the page loads with a feed URL already in
-	// the query string, so the server-rendered HTML shows progress immediately
-	// instead of flashing the idle state before validation kicks in.
-	const [state, setState] = useState<ValidationState>(
-		isProperURL ? "fetching" : "pending",
+	// A feed URL in the query string starts in the fetching phase, so server-rendered HTML shows progress
+	const [latest, setLatest] = useState<Validation>(
+		isProperURL ? { phase: "fetching", url } : IDLE,
 	);
-	const [xml, setXML] = useState<XML | undefined>(undefined);
-	const [results, setResults] = useState<Record<string, TestOutput[]>>({});
-	const hasResults = Object.entries(results).length > 0;
+	const validation =
+		latest.phase !== "idle" && latest.url === url ? latest : IDLE;
 	const recentValidations = useRecentValidations();
 	const feedInfo = recentValidations.find(
-		(validation) => validation.url.trim() === url.trim(),
+		(recent) => recent.url.trim() === url.trim(),
 	);
 	const upsertRecentValidation = useUpsertRecentValidation();
 
@@ -105,103 +65,88 @@ export function HomePage() {
 		if (!isProperURL) return;
 		cancelFeedQueries(client).then(() => prefetchFeed(client, url));
 	}, [client, url, isProperURL]);
-	useEffect(() => setResults({}), [url]);
 
-	const validating = useRef(false);
+	const latestRun = useRef(0);
 	const validate = async (targetURL: string = url) => {
-		if (!isWebURL(targetURL) || validating.current) return;
-		validating.current = true;
-		try {
-			setResults({});
-			setXML(undefined);
+		if (!isWebURL(targetURL)) return;
+		const run = ++latestRun.current;
+		const update = (next: Validation) => {
+			if (run === latestRun.current) setLatest(next);
+		};
+		const superseded = () => run !== latestRun.current;
 
-			// Fetch
-			setState("fetching");
-			await new Promise((resolve) => setTimeout(resolve, 1));
-			const fetchRes = await ResultAsync.fromPromise(
-				fetchFeed(client, targetURL),
-				(e) => e,
-			);
-			if (fetchRes.isErr()) {
-				setResults({
-					[testFetching.key]: [
-						{ status: "error", message: "Failed to download" },
-					],
-				});
-				setState("pending");
-				return;
-			}
-
-			// Parse
-			setState("parsing");
-			const { content, time_ms: fetching_time_ms, headers } = fetchRes.value;
-			const parseRes = Result.fromThrowable(parseFeed)(content);
-			if (parseRes.isErr()) {
-				setResults({
-					[testFetching.key]: [
-						{
-							status: "error",
-							message: "This does not look like an RSS feed",
-						},
-					],
-				});
-				setState("pending");
-				return;
-			}
-			const _xml = parseRes.value;
-			setXML(_xml);
-			upsertRecentValidation({
+		// Fetch
+		update({ phase: "fetching", url: targetURL });
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		const fetchRes = await ResultAsync.fromPromise(
+			fetchFeed(client, targetURL),
+			(e) => e,
+		);
+		if (superseded()) return;
+		if (fetchRes.isErr())
+			return update({
+				phase: "failed",
 				url: targetURL,
-				title: _xml.rss?.at(0)?.channel?.at(0)?.title?.at(0)?.["@text"],
-				author: _xml.rss?.at(0)?.channel?.at(0)?.["itunes:author"]?.at(0)?.[
-					"@text"
-				],
-				image: _xml.rss?.at(0)?.channel?.at(0)?.["itunes:image"]?.at(0)?.[
-					"@attributes"
-				]?.[0]?.href,
-				updated: new Date().toISOString(),
+				message: "Failed to download",
 			});
 
-			// Run tests
-			setState("testing");
-			const allResults: Record<string, TestOutput[]> = {};
+		// Parse
+		update({ phase: "parsing", url: targetURL });
+		const { content, time_ms, headers } = fetchRes.value;
+		const parseRes = Result.fromThrowable(parseFeed)(content);
+		if (parseRes.isErr())
+			return update({
+				phase: "failed",
+				url: targetURL,
+				message: "This does not look like an RSS feed",
+			});
+		const xml = parseRes.value;
+		const channel = xml.rss?.at(0)?.channel?.at(0);
+		upsertRecentValidation({
+			url: targetURL,
+			title: channel?.title?.at(0)?.["@text"],
+			author: channel?.["itunes:author"]?.at(0)?.["@text"],
+			image: channel?.["itunes:image"]?.at(0)?.["@attributes"]?.[0]?.href,
+			updated: new Date().toISOString(),
+		});
 
-			await Promise.all(
-				TESTS.map(async (test) => {
-					try {
-						const outputs = await test.test({
-							xml: _xml,
-							feed_url: targetURL,
-							fetching_info: {
-								success: true,
-								time_ms: fetching_time_ms,
-								headers,
-							},
-						});
-						allResults[test.key] = mergeRepeatedOutputs(outputs);
-					} catch (error) {
-						console.error(`Test ${test.key} failed`, error);
-						allResults[test.key] = [
+		// Run tests
+		update({ phase: "testing", url: targetURL, xml });
+		const entries = await Promise.all(
+			TESTS.map(async (test): Promise<[TestKey, TestOutput[]]> => {
+				try {
+					const outputs = await test.test({
+						xml,
+						feed_url: targetURL,
+						fetching_info: { success: true, time_ms, headers },
+					});
+					return [test.key, mergeRepeatedOutputs(outputs)];
+				} catch (error) {
+					console.error(`Test ${test.key} failed`, error);
+					return [
+						test.key,
+						[
 							{
 								status: "error",
 								message:
 									"This check failed to run on this feed - the feed may have an unexpected structure",
+								anchors: [],
 							},
-						];
-					}
-				}),
-			);
-
-			setResults(allResults);
-			setState("pending");
-		} catch (error) {
-			console.error("ERROR", error);
-		} finally {
-			validating.current = false;
-		}
+						],
+					];
+				}
+			}),
+		);
+		update({
+			phase: "complete",
+			url: targetURL,
+			xml,
+			results: Object.fromEntries(entries) as Record<TestKey, TestOutput[]>,
+		});
 	};
 
 	// Validate on load
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs once on mount; later runs start from the search input
 	useEffect(() => {
 		if (!isProperURL) return;
 		validate();
@@ -213,7 +158,11 @@ export function HomePage() {
 	);
 
 	const loading =
-		state === "fetching" || state === "parsing" || state === "testing";
+		validation.phase === "fetching" ||
+		validation.phase === "parsing" ||
+		validation.phase === "testing";
+	const progress = _getProgress(validation);
+	const xml = "xml" in validation ? validation.xml : undefined;
 
 	return (
 		<div className="flex flex-col items-center pt-[calc(1.75rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(2.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] sm:pt-[calc(2.25rem+env(safe-area-inset-top))]">
@@ -238,7 +187,7 @@ export function HomePage() {
 			>
 				<div className="border-ink pointer-events-none absolute inset-[5px] border" />
 				<div className="relative flex flex-col gap-10 px-6 pt-6 pb-3 sm:px-12 sm:pt-12 sm:pb-9">
-					{hasResults && feedInfo?.title && (
+					{validation.phase === "complete" && feedInfo?.title && (
 						<div
 							key={feedInfo.url}
 							className="masthead-reveal flex items-center gap-5"
@@ -270,11 +219,10 @@ export function HomePage() {
 						{TEST_GROUPS.map((group) => (
 							<TestGroupDisplay
 								key={group}
-								results={results}
+								progress={progress}
 								tests={TESTS}
 								group={group}
 								xml={xml}
-								state={state}
 								startIndex={TESTS.findIndex((test) => test.group === group)}
 							/>
 						))}
@@ -295,4 +243,28 @@ export function HomePage() {
 			</footer>
 		</div>
 	);
+}
+
+/** Progress of each test, given the progress of the whole validation */
+function _getProgress(validation: Validation): (key: TestKey) => TestProgress {
+	switch (validation.phase) {
+		case "idle":
+			return () => ({ phase: "waiting" });
+		case "fetching":
+		case "parsing":
+		case "testing":
+			return () => ({ phase: "running" });
+		case "failed":
+			return (key) =>
+				key === "fetching"
+					? {
+							phase: "complete",
+							outputs: [
+								{ status: "error", message: validation.message, anchors: [] },
+							],
+						}
+					: { phase: "waiting" };
+		case "complete":
+			return (key) => ({ phase: "complete", outputs: validation.results[key] });
+	}
 }

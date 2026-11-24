@@ -1,336 +1,206 @@
 import { isValidElement, type ReactNode } from "react";
 import * as z from "zod";
+import { findClosestMatch } from "../closest_match";
 import type { XML } from "../feed";
-import {
-  getOccurrences,
-  type Occurrence,
-  type Path,
-  type TestOutput,
-} from "./_index";
+import { KNOWN_MIME_TYPES, MIME_TYPE_FORMAT } from "../mime_types";
 import { formatInteger } from "../number";
+import { parseRFC2822, RFC_2822_EXAMPLE } from "../rfc2822";
+import type { AttributeName, ElementName } from "./_elements";
+import type { Anchor, OutputStatus, Path, TestOutput } from "./_index";
 
-export type MinimalTestOutput = Omit<Omit<TestOutput, "path">, "attribute">;
+/** An output before the caller anchors it to a place in the feed */
+export type UnanchoredOutput = {
+	status: OutputStatus;
+	message: TestOutput["message"];
+	note?: string;
+};
 
-/** Output marking an optional tag as absent */
+type Attributes = Record<string, string | undefined>;
+
+type Requirement = "optional" | "required";
+
+type AttributeRule<E extends ElementName> = {
+	name: AttributeName<E>;
+	/** How strongly the attribute is expected, or a function of the tag's attributes when that depends on them */
+	requirement: Requirement | ((attributes: Attributes) => Requirement);
+	validator?: (props: {
+		text: string | undefined;
+		attributes: Attributes;
+	}) => UnanchoredOutput[];
+	schema?: z.ZodType;
+};
+
+type ChildRule = { name: ElementName; min: number; max?: number };
+
+/** Output marking an optional tag as absent from the whole feed */
 export function optionalTagAbsent(name: string): TestOutput {
-  return {
-    status: "info-optional",
-    message: (
-      <span>
-        No{" "}
-        <code>
-          {`<`}
-          {name}
-          {`>`}
-        </code>{" "}
-        tags found (optional)
-      </span>
-    ),
-  };
+	return {
+		status: "absent",
+		message: (
+			<span>
+				No <code>{`<${name}>`}</code> tags found (optional)
+			</span>
+		),
+		anchors: [],
+	};
 }
 
-export function checkTag(
-  tags: XML[] | undefined,
-  name: string,
-  path: Path,
-  options: {
-    limits?: { min: number; max?: number; pushOptional?: boolean };
-    attributes?: {
-      name: string;
-      type: "optional" | "recommended" | "required";
-      validator?: (props: {
-        text: string | undefined;
-        attributes: Record<string, string | undefined>;
-      }) => MinimalTestOutput[];
-      schema?: z.ZodSchema;
-    }[];
-    children?: { name: string; min: number; max?: number }[];
-    text?: {
-      validator?: (props: {
-        idx: number;
-        text: string | undefined;
-        attributes: Record<string, string | undefined>;
-      }) => MinimalTestOutput[];
-    };
-  },
+/** Validate the count, attributes, child counts and text of the tags named `name` under `parent` */
+export function checkTag<E extends ElementName>(
+	tags: XML[] | undefined,
+	name: E,
+	parent: Path,
+	options: {
+		limits?: { min: number; max?: number; reportAbsent?: boolean };
+		attributes?: AttributeRule<E>[];
+		children?: ChildRule[];
+		text?: (props: {
+			index: number;
+			text: string | undefined;
+			attributes: Attributes;
+		}) => UnanchoredOutput[];
+	},
 ): TestOutput[] {
-  const outputs: TestOutput[] = [];
+	const outputs: TestOutput[] = [];
+	const count = tags?.length ?? 0;
 
-  // Min / max
-  if (options.limits) {
-    const { min, max, pushOptional } = options.limits;
-    const numTags = (tags ?? []).length;
-    if (numTags < min) {
-      outputs.push({
-        status: "error",
-        message: (
-          <span>
-            Expected {min !== max && "at least "}
-            {formatInteger(min)}{" "}
-            <code>
-              {`<`}
-              {name}
-              {`>`}
-            </code>{" "}
-            {min === 1 ? "tag" : "tags"}
-          </span>
-        ),
-        path: [...path, [name, numTags]],
-      });
-    }
-    if (max !== undefined && numTags > max) {
-      outputs.push({
-        status: "error",
-        message: (
-          <span>
-            Expected {min !== max && "at most "}
-            {formatInteger(max)}{" "}
-            <code>
-              {`<`}
-              {name}
-              {`>`}
-            </code>{" "}
-            {max === 1 ? "tag" : "tags"}
-          </span>
-        ),
-        occurrences: tagOccurrences(path, name, numTags),
-      });
-    }
-    if (numTags === 0 && min === 0 && pushOptional) {
-      outputs.push(optionalTagAbsent(name));
-    }
-  }
+	if (options.limits) {
+		const { min, max, reportAbsent } = options.limits;
+		outputs.push(..._checkCount(parent, name, count, min, max));
+		if (count === 0 && min === 0 && reportAbsent)
+			outputs.push(optionalTagAbsent(name));
+	}
 
-  if (!tags) return outputs;
-  for (let i = 0; i < tags.length; i++) {
-    const tag = tags[i];
-    const tagPath: Path = [...path, [name, i]];
+	for (let index = 0; index < count; index++) {
+		const tag = (tags as XML[])[index];
+		const path: Path = [...parent, [name, index]];
+		const attributes: Attributes = tag["@attributes"]?.[0] ?? {};
 
-    // Attributes
-    if (options.attributes) {
-      const documentedAttributes = options.attributes;
+		for (const rule of options.attributes ?? [])
+			outputs.push(..._checkAttribute(tag, path, attributes, rule));
 
-      const attributes = tag
-        ? Object.keys(tag["@attributes"]?.at(0) ?? {})
-        : [];
+		for (const { name: child, min, max } of options.children ?? [])
+			outputs.push(
+				..._checkCount(path, child, tag[child]?.length ?? 0, min, max),
+			);
 
-      // Required attributes
-      const requiredAttributes = documentedAttributes
-        .filter((attr) => attr.type === "required")
-        .map((attr) => attr.name);
-      for (const requiredAttribute of requiredAttributes) {
-        if (!attributes.includes(requiredAttribute))
-          outputs.push({
-            status: "error",
-            message: (
-              <span>
-                Attribute <code>{requiredAttribute}</code> is required
-              </span>
-            ),
-            path: tagPath,
-          });
-      }
+		if (options.text)
+			for (const output of options.text({
+				index,
+				text: tag["@text"],
+				attributes,
+			}))
+				outputs.push(_anchor(output, { kind: "text", path }));
+	}
 
-      // Recommended attributes
-      const recommendedAttributes = documentedAttributes
-        .filter((attr) => attr.type === "recommended")
-        .map((attr) => attr.name);
-      for (const recommended of recommendedAttributes) {
-        if (!attributes.includes(recommended))
-          outputs.push({
-            status: "warn",
-            message: (
-              <span>
-                Attribute <code>{recommended}</code> is recommended
-              </span>
-            ),
-            path: tagPath,
-          });
-      }
-
-      // Allowed attributes
-      const documentedAttributeNames = options.attributes.map(
-        (attr) => attr.name,
-      );
-      for (const attribute of attributes) {
-        const isDocumented = documentedAttributeNames.includes(attribute);
-        if (!isDocumented) {
-          const existingButWrongCase = documentedAttributeNames.find(
-            (documentedAttribute) =>
-              documentedAttribute.toLowerCase() === attribute.toLowerCase(),
-          );
-          outputs.push({
-            status: "warn",
-            message: (
-              <span>
-                Unrecognized attribute <code>{attribute}</code> - most apps will
-                likely ignore it
-                {existingButWrongCase && (
-                  <>
-                    . Did you mean <code>{existingButWrongCase}</code>?
-                  </>
-                )}
-              </span>
-            ),
-            path: tagPath,
-            attribute,
-          });
-        }
-      }
-
-      // Additional validation
-      for (const { name, validator, schema } of documentedAttributes) {
-        if (validator) {
-          try {
-            const attribute_outputs = validator({
-              text: tag["@text"],
-              attributes: tag["@attributes"]?.[0] ?? {},
-            }).map((output) => ({
-              ...output,
-              path: tagPath,
-              attribute: name,
-            }));
-            outputs.push(...attribute_outputs);
-          } finally {
-          }
-        }
-        if (schema) {
-          const attr = tag["@attributes"]?.[0][name];
-          if (!attr) continue;
-          const error = schema.safeParse(attr).error;
-          if (error) {
-            outputs.push({
-              status: "error",
-              message: error,
-              path: tagPath,
-              attribute: name,
-            });
-          }
-        }
-      }
-    }
-
-    // Children
-    if (options.children) {
-      const documentedChildren = options.children;
-
-      const actualChildren = Object.entries(tag ?? {}).filter(
-        ([key]) => key !== "@attributes" && key !== "@text",
-      );
-
-      // Min / max conditions
-      for (const documentedChild of documentedChildren) {
-        const { min, max, name: documentedName } = documentedChild;
-
-        const numMatchingChildren = tag[documentedName]?.length ?? 0;
-
-        if (numMatchingChildren < min) {
-          outputs.push({
-            status: "error",
-            message: (
-              <span>
-                Expected {min !== max && "at least "}
-                {formatInteger(min)}{" "}
-                <code>
-                  {`<`}
-                  {documentedName}
-                  {`>`}
-                </code>{" "}
-                {min === 1 ? "tag" : "tags"}
-              </span>
-            ),
-            path: [...tagPath, [documentedName, numMatchingChildren]],
-          });
-        }
-
-        if (max !== undefined && numMatchingChildren > max) {
-          outputs.push({
-            status: "error",
-            message: (
-              <span>
-                Expected {min !== max && "at most "}
-                {formatInteger(max)}{" "}
-                <code>
-                  {`<`}
-                  {documentedName}
-                  {`>`}
-                </code>{" "}
-                {max === 1 ? "tag" : "tags"}
-              </span>
-            ),
-            occurrences: tagOccurrences(
-              tagPath,
-              documentedName,
-              numMatchingChildren,
-            ),
-          });
-        }
-      }
-
-      // Unrecognized children
-      for (const [actualChildName] of actualChildren) {
-        const isDocumented = documentedChildren.find(
-          ({ name }) => name === actualChildName,
-        );
-        if (!isDocumented) {
-          outputs.push({
-            status: "warn",
-            message: (
-              <span>
-                Unrecognized child{" "}
-                <code>
-                  {"<"}
-                  {actualChildName}
-                  {">"}
-                </code>{" "}
-                - most apps will likely ignore it
-              </span>
-            ),
-            path: [...tagPath, [actualChildName, 0]],
-          });
-        }
-      }
-    }
-
-    // Text
-    if (!options.text?.validator) continue;
-    const textOutputs = options.text
-      .validator({
-        idx: i,
-        text: tag["@text"],
-        attributes: tag["@attributes"]?.[0] ?? {},
-      })
-      .map((output) => ({
-        ...output,
-        path: tagPath,
-        text: true,
-      }));
-    outputs.push(...textOutputs);
-  }
-
-  return outputs;
+	return outputs;
 }
 
-/** Occurrences of the first `count` tags named `name` beneath the parent path */
-export function tagOccurrences(
-  parent: Path,
-  name: string,
-  count: number,
-): Occurrence[] {
-  return Array.from({ length: count }, (_, i) => ({
-    path: [...parent, [name, i]],
-  }));
+function _checkAttribute<E extends ElementName>(
+	tag: XML,
+	path: Path,
+	attributes: Attributes,
+	{ name, requirement: rule, validator, schema }: AttributeRule<E>,
+): TestOutput[] {
+	const outputs: TestOutput[] = [];
+	const value = attributes[name];
+	const requirement = typeof rule === "function" ? rule(attributes) : rule;
+	const anchor: Anchor =
+		value === undefined
+			? { kind: "absentAttribute", path, name }
+			: { kind: "attribute", path, name };
+
+	if (value === undefined && requirement === "required")
+		outputs.push({
+			status: "error",
+			message: (
+				<span>
+					Attribute <code>{name}</code> is required
+				</span>
+			),
+			anchors: [anchor],
+		});
+
+	if (validator)
+		for (const output of validator({ text: tag["@text"], attributes }))
+			outputs.push(_anchor(output, anchor));
+
+	const error =
+		value === undefined ? undefined : schema?.safeParse(value).error;
+	if (error)
+		outputs.push({ status: "error", message: error, anchors: [anchor] });
+
+	return outputs;
+}
+
+/** Errors for fewer than `min` or more than `max` tags named `name` under `parent` */
+function _checkCount(
+	parent: Path,
+	name: string,
+	count: number,
+	min: number,
+	max: number | undefined,
+): TestOutput[] {
+	const tag = <code>{`<${name}>`}</code>;
+	const exactly = min === max;
+	if (count < min)
+		return [
+			{
+				status: "error",
+				message: (
+					<span>
+						Expected {!exactly && "at least "}
+						{formatInteger(min)} {tag} {min === 1 ? "tag" : "tags"}
+					</span>
+				),
+				anchors: [{ kind: "absentElement", parent, name }],
+			},
+		];
+	if (max !== undefined && count > max)
+		return [
+			{
+				status: "error",
+				message: (
+					<span>
+						Expected {!exactly && "at most "}
+						{formatInteger(max)} {tag} {max === 1 ? "tag" : "tags"}
+					</span>
+				),
+				anchors: elementAnchors(parent, name, count),
+			},
+		];
+	return [];
+}
+
+function _anchor(output: UnanchoredOutput, anchor: Anchor): TestOutput {
+	const { note, ...rest } = output;
+	return {
+		...rest,
+		anchors: [note === undefined ? anchor : { ...anchor, note }],
+	};
+}
+
+/** Element anchors for the first `count` tags named `name` under `parent` */
+export function elementAnchors(
+	parent: Path,
+	name: string,
+	count: number,
+): Anchor[] {
+	return Array.from({ length: count }, (_, i) => ({
+		kind: "element",
+		path: [...parent, [name, i]],
+	}));
 }
 
 /** Note stating the length of a value */
 export function lengthNote(value: string): string {
-  return `found ${formatInteger(value.length)} characters`;
+	return `found ${formatInteger(value.length)} characters`;
 }
 
 /** Path of the channel tag */
 export const CHANNEL_PATH: Path = [
-  ["rss", 0],
-  ["channel", 0],
+	["rss", 0],
+	["channel", 0],
 ];
 
 export type ParentLevel = "channel" | "item" | "podcast:liveItem";
@@ -339,137 +209,276 @@ export type Parent = { level: ParentLevel; tag: XML; path: Path };
 
 /** List the channel, items and live items at the given levels, with their paths */
 export function getParents(xml: XML, levels: ParentLevel[]): Parent[] {
-  const channel = xml.rss?.at(0)?.channel?.at(0);
-  if (!channel) return [];
+	const channel = xml.rss?.at(0)?.channel?.at(0);
+	if (!channel) return [];
 
-  const parents: Parent[] = [];
-  if (levels.includes("channel"))
-    parents.push({ level: "channel", tag: channel, path: CHANNEL_PATH });
-  for (const level of ["item", "podcast:liveItem"] as const) {
-    if (!levels.includes(level)) continue;
-    const tags = channel[level] ?? [];
-    for (let i = 0; i < tags.length; i++)
-      parents.push({ level, tag: tags[i], path: [...CHANNEL_PATH, [level, i]] });
-  }
-  return parents;
+	const parents: Parent[] = [];
+	if (levels.includes("channel"))
+		parents.push({ level: "channel", tag: channel, path: CHANNEL_PATH });
+	for (const level of ["item", "podcast:liveItem"] as const) {
+		if (!levels.includes(level)) continue;
+		const tags = channel[level] ?? [];
+		for (let i = 0; i < tags.length; i++)
+			parents.push({
+				level,
+				tag: tags[i],
+				path: [...CHANNEL_PATH, [level, i]],
+			});
+	}
+	return parents;
+}
+
+/** Parent levels that hold episodes; a live item accepts every child of an item */
+export const ITEM_LEVELS: ParentLevel[] = ["item", "podcast:liveItem"];
+
+type CheckTagOptions<E extends ElementName> = Parameters<typeof checkTag<E>>[3];
+
+/** Check the tags named `name` in every parent at the given levels, noting when the feed has none */
+export function checkTagAtLevels<E extends ElementName>(
+	xml: XML,
+	name: E,
+	levels: ParentLevel[],
+	options: CheckTagOptions<E> & { max?: number },
+): TestOutput[] {
+	const { max, ...rest } = options;
+	const outputs: TestOutput[] = [];
+	let count = 0;
+	for (const { tag, path } of getParents(xml, levels)) {
+		count += tag[name]?.length ?? 0;
+		outputs.push(
+			...checkTag(tag[name], name, path, {
+				...rest,
+				limits: { min: 0, max },
+			}),
+		);
+	}
+	if (count === 0) outputs.push(optionalTagAbsent(name));
+	return outputs;
+}
+
+/** Number of tags named `name` in every parent at the given levels */
+export function countTags(
+	xml: XML,
+	name: string,
+	levels: ParentLevel[],
+): number {
+	return getParents(xml, levels).reduce(
+		(sum, { tag }) => sum + (tag[name]?.length ?? 0),
+		0,
+	);
+}
+
+/** An error output when the value does not match the schema */
+export function checkSchema(
+	schema: z.ZodType,
+	value: string | undefined,
+): UnanchoredOutput[] {
+	const error = schema.safeParse(value).error;
+	return error ? [{ status: "error", message: error }] : [];
+}
+
+export const NONEMPTY = z.string().trim().nonempty();
+
+/** A URI of any scheme, such as https, ipfs or magnet */
+export const URI = z
+	.string()
+	.trim()
+	.refine((value) => URL.canParse(value), "Not a valid URI");
+
+/** An error for a MIME type that is malformed or absent from the known list, with the likely intended type */
+export function checkMimeType(value: string | undefined): UnanchoredOutput[] {
+	if (value === undefined) return [];
+	const trimmed = value.trim();
+	const essence = trimmed.split(";")[0].trim().toLowerCase();
+	if (KNOWN_MIME_TYPES.some((type) => type.toLowerCase() === essence))
+		return [];
+
+	const problem = MIME_TYPE_FORMAT.test(trimmed)
+		? "Unrecognized MIME type"
+		: "Malformed MIME type";
+	const closest = findClosestMatch(essence, KNOWN_MIME_TYPES);
+	return [
+		{
+			status: "error",
+			message: closest ? (
+				<>
+					{problem} - did you mean <code>{closest}</code>?
+				</>
+			) : (
+				problem
+			),
+		},
+	];
+}
+
+export const TRUE_FALSE = z.enum(["true", "false"]);
+export const YES_NO = z.enum(["yes", "no"]);
+
+/** A whole number of zero or more */
+export const NATURAL_NUMBER = z
+	.string()
+	.trim()
+	.regex(/^\d+$/, "Expected a whole number");
+
+/** A non-zero whole number, as Apple requires for episode and season numbers */
+export const NONZERO_INTEGER = z
+	.string()
+	.trim()
+	.regex(/^[1-9]\d*$/, "Expected a non-zero whole number such as 1, 2 or 3");
+
+/** A decimal number of zero or more, such as 12 or 12.5 */
+export const DECIMAL_NUMBER = z
+	.string()
+	.trim()
+	.regex(/^\d+(?:\.\d+)?$/, "Expected a number such as 12 or 12.5");
+
+/** Whether a value is Yes, the only value Apple Podcasts acts on in block and complete tags */
+export function isAppleYes(text: string | undefined): boolean {
+	return text?.trim().toLowerCase() === "yes";
+}
+
+/** Warn about a value other than Yes or No, since Apple Podcasts acts only on Yes */
+export function checkAppleYes(text: string | undefined): UnanchoredOutput[] {
+	const value = text?.trim() ?? "";
+	if (["yes", "no"].includes(value.toLowerCase())) return [];
+	return [
+		{
+			status: "warn",
+			message: (
+				<>
+					Apple Podcasts acts only on <code>Yes</code> - <code>{value}</code>{" "}
+					has no effect
+				</>
+			),
+		},
+	];
 }
 
 const HYPERTEXT_URL = z.url({ protocol: /^https?$/ });
 
 /** Validate a hypertext URL, warning on http since the namespace requires https */
-export function checkHypertextURL(value: string | undefined): MinimalTestOutput[] {
-  if (value === undefined) return [];
-  const url = value.trim();
-  if (!HYPERTEXT_URL.safeParse(url).success)
-    return [
-      {
-        status: "error",
-        message: "Not a valid web URL",
-      },
-    ];
-  if (url.toLowerCase().startsWith("http:"))
-    return [
-      {
-        status: "warn",
-        message: "Expected an https URL - the specification requires https",
-      },
-    ];
-  return [];
+export function checkHypertextURL(
+	value: string | undefined,
+): UnanchoredOutput[] {
+	if (value === undefined) return [];
+	const url = value.trim();
+	if (!HYPERTEXT_URL.safeParse(url).success)
+		return [{ status: "error", message: "Not a valid web URL" }];
+	if (url.toLowerCase().startsWith("http:"))
+		return [
+			{
+				status: "warn",
+				message: "Expected an https URL - the specification requires https",
+			},
+		];
+	return [];
+}
+
+/** Validate a date against RFC 2822, which Apple Podcasts requires */
+export function checkRFC2822(value: string | undefined): UnanchoredOutput[] {
+	const parsed = parseRFC2822(value ?? "");
+	if (!parsed.valid)
+		return [
+			{
+				status: "error",
+				message: (
+					<>
+						Expected an RFC 2822 date such as <code>{RFC_2822_EXAMPLE}</code>
+					</>
+				),
+			},
+		];
+	return [];
 }
 
 /** Validate a BCP 47 language tag such as en or pt-BR */
-export function checkLanguageTag(value: string | undefined): MinimalTestOutput[] {
-  if (value === undefined) return [];
-  try {
-    Intl.getCanonicalLocales(value.trim());
-    return [];
-  } catch {
-    return [
-      {
-        status: "error",
-        message: (
-          <>
-            Expected a BCP 47 language tag such as <code>en</code> or{" "}
-            <code>pt-BR</code> - found <code>{value}</code>
-          </>
-        ),
-      },
-    ];
-  }
+export function checkLanguageTag(
+	value: string | undefined,
+): UnanchoredOutput[] {
+	if (value === undefined) return [];
+	try {
+		const [locale] = Intl.getCanonicalLocales(value.trim());
+		if (locale && _languageName(locale) === undefined)
+			return [
+				{
+					status: "warn",
+					message: (
+						<>
+							<code>{value}</code> is well-formed, but its language code is not
+							a known ISO 639 code
+						</>
+					),
+				},
+			];
+		return [];
+	} catch {
+		return [
+			{
+				status: "error",
+				message: (
+					<>
+						Expected a BCP 47 language tag such as <code>en</code> or{" "}
+						<code>pt-BR</code> - found <code>{value}</code>
+					</>
+				),
+			},
+		];
+	}
 }
 
-/** Merge outputs that repeat the same message into one output listing every occurrence */
-export function mergeRepeatedOutputs(outputs: TestOutput[]): TestOutput[] {
-  const groups = new Map<string, TestOutput[]>();
-  for (const output of outputs) {
-    if (getOccurrences(output).length === 0) {
-      groups.set(`${groups.size}`, [output]);
-      continue;
-    }
-    const key = [
-      output.status,
-      output.attribute ?? "",
-      output.text ? "text" : "",
-      _messageText(output.message),
-    ].join("|");
-    groups.set(key, [...(groups.get(key) ?? []), output]);
-  }
+const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], {
+	type: "language",
+	fallback: "none",
+});
 
-  return [...groups.values()].map((group) => {
-    const [first] = group;
-    if (group.length === 1) return first;
-    return {
-      status: first.status,
-      message: first.message,
-      occurrences: group.flatMap(getOccurrences),
-      attribute: first.attribute,
-      text: first.text,
-    };
-  });
+/** English name of a language tag's primary language, or undefined when the code is unknown */
+function _languageName(locale: string): string | undefined {
+	return LANGUAGE_NAMES.of(new Intl.Locale(locale).language);
+}
+
+/** English name of a well-formed language tag, such as English (United States) for en-US */
+export function describeLanguage(value: string): string | undefined {
+	try {
+		const [locale] = Intl.getCanonicalLocales(value.trim());
+		if (!locale || _languageName(locale) === undefined) return undefined;
+		return LANGUAGE_NAMES.of(locale);
+	} catch {
+		return undefined;
+	}
+}
+
+/** Merge outputs that repeat the same status and message into one output with every anchor */
+export function mergeRepeatedOutputs(outputs: TestOutput[]): TestOutput[] {
+	const groups = new Map<string | symbol, TestOutput>();
+	for (const output of outputs) {
+		const key =
+			output.anchors.length === 0
+				? Symbol()
+				: `${output.status}|${_messageText(output.message)}`;
+		const existing = groups.get(key);
+		groups.set(
+			key,
+			existing
+				? { ...existing, anchors: [...existing.anchors, ...output.anchors] }
+				: output,
+		);
+	}
+	return [...groups.values()];
 }
 
 /** Plain text of a message, used to detect repeated messages */
 function _messageText(message: TestOutput["message"]): string {
-  if (message instanceof z.ZodError)
-    return message.issues.map((issue) => issue.message).join("; ");
-  return _nodeText(message);
+	if (message instanceof z.ZodError)
+		return message.issues.map((issue) => issue.message).join("; ");
+	return _nodeText(message);
 }
 
 function _nodeText(node: ReactNode): string {
-  if (node === null || node === undefined || typeof node === "boolean")
-    return "";
-  if (typeof node === "string" || typeof node === "number") return `${node}`;
-  if (Array.isArray(node)) return node.map(_nodeText).join("");
-  if (isValidElement<{ children?: ReactNode }>(node))
-    return _nodeText(node.props.children);
-  return "";
-}
-
-/** Warn about tags placed directly in the channel when they belong in items */
-export function checkMisplacedInChannel(xml: XML, name: string): TestOutput[] {
-  const tags = xml.rss?.at(0)?.channel?.at(0)?.[name] ?? [];
-  if (tags.length === 0) return [];
-  return [
-    {
-      status: "warn",
-      message: (
-        <>
-          <code>
-            {"<"}
-            {name}
-            {">"}
-          </code>{" "}
-          belongs in{" "}
-          <code>
-            {"<"}item{">"}
-          </code>{" "}
-          - apps will likely ignore it in{" "}
-          <code>
-            {"<"}channel{">"}
-          </code>
-        </>
-      ),
-      occurrences: tags.map((_, i) => ({ path: [...CHANNEL_PATH, [name, i]] })),
-    },
-  ];
+	if (node === null || node === undefined || typeof node === "boolean")
+		return "";
+	if (typeof node === "string" || typeof node === "number") return `${node}`;
+	if (Array.isArray(node)) return node.map(_nodeText).join("");
+	if (isValidElement<{ children?: ReactNode }>(node))
+		return _nodeText(node.props.children);
+	return "";
 }

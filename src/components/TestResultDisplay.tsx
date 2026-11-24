@@ -9,35 +9,42 @@ import * as z from "zod";
 import type { XML } from "@/lib/feed";
 import { formatInteger } from "@/lib/number";
 import {
-	getOccurrences,
+	sortTestOutputs,
 	type Test,
 	type TestOutput,
-	type ValidationState,
 } from "@/lib/tests/_index";
 import { TestOutputIcon } from "./TestOutputIcon";
 import { TestResultIcon } from "./TestResultIcon";
 import { XmlPathPreview } from "./XMLPathPreview";
 
+/** Progress of one test within a validation */
+export type TestProgress =
+	| { phase: "waiting" }
+	| { phase: "running" }
+	| { phase: "complete"; outputs: TestOutput[] };
+
 /** One ledger row: a test's verdict, with its outputs in a collapsible panel */
 export function TestResultDisplay({
 	xml,
 	test,
-	state,
-	outputs,
+	progress,
 	index,
 }: {
 	xml: XML | undefined;
 	test: Test;
-	state: ValidationState;
-	outputs: TestOutput[] | undefined;
+	progress: TestProgress;
 	index: number;
 }) {
+	const outputs =
+		progress.phase === "complete"
+			? sortTestOutputs(progress.outputs)
+			: undefined;
 	const expandable = (outputs?.length ?? 0) > 0;
 	const problems =
 		outputs?.filter(
 			(output) => output.status === "error" || output.status === "warn",
 		).length ?? 0;
-	const running = !outputs && state !== "pending";
+	const running = progress.phase === "running";
 
 	return (
 		<Disclosure className="group border-rule -mx-2 border-b px-2 last:border-b-0">
@@ -92,13 +99,8 @@ export function TestResultDisplay({
 										: output.message}
 								</span>
 							</div>
-							{xml && getOccurrences(output).length > 0 && (
-								<XmlPathPreview
-									xml={xml}
-									occurrences={getOccurrences(output)}
-									attribute={output.attribute}
-									text={output.text}
-								/>
+							{xml && output.anchors.length > 0 && (
+								<XmlPathPreview xml={xml} anchors={output.anchors} />
 							)}
 						</li>
 					))}

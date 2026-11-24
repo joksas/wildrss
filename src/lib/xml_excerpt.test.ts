@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { XML } from "@/lib/feed";
-import type { Occurrence } from "@/lib/tests/_index";
+import type { Anchor, Path } from "@/lib/tests/_index";
 import { buildXmlExcerpt } from "@/lib/xml_excerpt";
 
 const FEED = {
@@ -29,25 +29,32 @@ const FEED = {
 	],
 } as unknown as XML;
 
-function transcriptOccurrence(item: number, note?: string): Occurrence {
-	return {
-		path: [
-			["rss", 0],
-			["channel", 0],
-			["item", item],
-			["podcast:transcript", 0],
-		],
-		note,
-	};
+function itemPath(item: number): Path {
+	return [
+		["rss", 0],
+		["channel", 0],
+		["item", item],
+	];
 }
 
-const ALL_OCCURRENCES = [0, 1, 2, 3].map((item) => transcriptOccurrence(item));
+function transcriptPath(item: number): Path {
+	return [...itemPath(item), ["podcast:transcript", 0]];
+}
+
+function typeAnchor(item: number, note?: string): Anchor {
+	return { kind: "attribute", path: transcriptPath(item), name: "type", note };
+}
+
+const TYPE_ANCHORS = [0, 1, 2, 3].map((item) => typeAnchor(item));
+
+function markedText(anchors: Anchor[], feed: XML = FEED): string[] {
+	const { code, marks } = buildXmlExcerpt(feed, anchors);
+	return marks.map(([start, end]) => code.slice(start, end));
+}
 
 describe("buildXmlExcerpt", () => {
 	it("prints shared ancestors once and moves the marked attribute first", () => {
-		const { code } = buildXmlExcerpt(FEED, ALL_OCCURRENCES.slice(0, 2), {
-			attribute: "type",
-		});
+		const { code } = buildXmlExcerpt(FEED, TYPE_ANCHORS.slice(0, 2));
 		expect(code).toBe(
 			[
 				"<rss>",
@@ -68,73 +75,55 @@ describe("buildXmlExcerpt", () => {
 		);
 	});
 
-	it("marks the attribute on every shown occurrence", () => {
-		const { code, marks } = buildXmlExcerpt(FEED, ALL_OCCURRENCES, {
-			attribute: "type",
-		});
-		expect(marks.map(([start, end]) => code.slice(start, end))).toEqual(
+	it("marks the attribute of every shown anchor", () => {
+		expect(markedText(TYPE_ANCHORS)).toEqual(
 			Array(4).fill('type="application/srt"'),
 		);
 	});
 
-	it("replaces occurrences past the limit with a comment inside the shared ancestor", () => {
-		const { code, marks } = buildXmlExcerpt(FEED, ALL_OCCURRENCES, {
-			attribute: "type",
-			limit: 1,
-		});
-		expect(marks).toHaveLength(1);
-		expect(code).not.toContain("Episode 1");
-		expect(code.split("\n").slice(-3)).toEqual([
-			"    <!-- 3 more -->",
-			"  </channel>",
-			"</rss>",
+	it("marks the whole opening tag of an element anchor", () => {
+		expect(markedText([{ kind: "element", path: transcriptPath(0) }])).toEqual([
+			'<podcast:transcript url="https://a.test/0?x=1&amp;y=2" type="application/srt" />',
 		]);
 	});
 
+	it("marks a whole text element for an element anchor on it", () => {
+		expect(
+			markedText([{ kind: "element", path: [...itemPath(2), ["title", 0]] }]),
+		).toEqual(["<title>Episode 2</title>"]);
+	});
+
 	it("marks text content and skips item context the path already shows", () => {
-		const { code, marks } = buildXmlExcerpt(
-			FEED,
-			[
-				{
-					path: [
-						["rss", 0],
-						["channel", 0],
-						["item", 2],
-						["title", 0],
-					],
-				},
-			],
-			{ text: true },
-		);
+		const { code, marks } = buildXmlExcerpt(FEED, [
+			{ kind: "text", path: [...itemPath(2), ["title", 0]] },
+		]);
 		expect(code.match(/<title>/g)).toHaveLength(1);
 		expect(marks.map(([start, end]) => code.slice(start, end))).toEqual([
 			"Episode 2",
 		]);
 	});
 
-	it("prints each occurrence's note as a comment above its element", () => {
-		const { code } = buildXmlExcerpt(FEED, [
-			transcriptOccurrence(0, "found 2 tags"),
-			transcriptOccurrence(1),
+	it("marks the opening tag for a text anchor on an element without text", () => {
+		expect(markedText([{ kind: "text", path: transcriptPath(1) }])).toEqual([
+			'<podcast:transcript url="https://a.test/1?x=1&amp;y=2" type="application/srt" />',
+		]);
+	});
+
+	it("marks a placeholder above an element for an absent attribute", () => {
+		const { code, marks } = buildXmlExcerpt(FEED, [
+			{ kind: "absentAttribute", path: transcriptPath(0), name: "language" },
 		]);
 		const lines = code.split("\n");
-		const transcriptLines = lines.flatMap((line, i) =>
-			line.includes("<podcast:transcript") ? [i] : [],
-		);
-		expect(lines[transcriptLines[0] - 1]).toBe("      <!-- found 2 tags -->");
-		expect(lines[transcriptLines[1] - 1]).toBe("      <guid>guid-1</guid>");
+		const placeholder = lines.indexOf("      <!-- no language attribute -->");
+		expect(lines[placeholder + 1]).toContain("<podcast:transcript");
+		expect(marks.map(([start, end]) => code.slice(start, end))).toEqual([
+			"<!-- no language attribute -->",
+		]);
 	});
 
 	it("marks a placeholder inside the parent where an absent tag would go", () => {
 		const { code, marks } = buildXmlExcerpt(FEED, [
-			{
-				path: [
-					["rss", 0],
-					["channel", 0],
-					["item", 1],
-					["itunes:duration", 0],
-				],
-			},
+			{ kind: "absentElement", parent: itemPath(1), name: "itunes:duration" },
 		]);
 		expect(code).toBe(
 			[
@@ -154,24 +143,60 @@ describe("buildXmlExcerpt", () => {
 		]);
 	});
 
+	it("marks a placeholder for an anchor whose element does not exist", () => {
+		expect(
+			markedText([{ kind: "element", path: [...itemPath(9), ["title", 0]] }]),
+		).toEqual(["<!-- no <item> tag -->"]);
+	});
+
+	it("marks the opening tag of a container for a text anchor", () => {
+		expect(
+			markedText([
+				{ kind: "text", path: itemPath(0) },
+				{ kind: "attribute", path: transcriptPath(0), name: "type" },
+			]),
+		).toEqual(["<item>", 'type="application/srt"']);
+	});
+
+	it("replaces anchors past the limit with a comment inside the shared ancestor", () => {
+		const { code, marks } = buildXmlExcerpt(FEED, TYPE_ANCHORS, { limit: 1 });
+		expect(marks).toHaveLength(1);
+		expect(code).not.toContain("Episode 1");
+		expect(code.split("\n").slice(-3)).toEqual([
+			"    <!-- 3 more -->",
+			"  </channel>",
+			"</rss>",
+		]);
+	});
+
+	it("prints each anchor's note as a comment above its element", () => {
+		const { code } = buildXmlExcerpt(FEED, [
+			typeAnchor(0, "found 2 tags"),
+			typeAnchor(1),
+		]);
+		const lines = code.split("\n");
+		const transcriptLines = lines.flatMap((line, i) =>
+			line.includes("<podcast:transcript") ? [i] : [],
+		);
+		expect(lines[transcriptLines[0] - 1]).toBe("      <!-- found 2 tags -->");
+		expect(lines[transcriptLines[1] - 1]).toBe("      <guid>guid-1</guid>");
+	});
+
 	it("flattens and shortens long text content", () => {
 		const description = `<p>${"word ".repeat(100)}</p>\n<div>tail</div>`;
 		const feed = {
 			rss: [{ channel: [{ description: [{ "@text": description }] }] }],
 		} as unknown as XML;
-		const { code, marks } = buildXmlExcerpt(
-			feed,
-			[
-				{
-					path: [
-						["rss", 0],
-						["channel", 0],
-						["description", 0],
-					],
-				},
-			],
-			{ text: true },
-		);
+		const { code, marks } = buildXmlExcerpt(feed, [
+			{
+				kind: "text",
+				path: [
+					["rss", 0],
+					["channel", 0],
+					["description", 0],
+				],
+			},
+		]);
 		const [marked] = marks.map(([start, end]) => code.slice(start, end));
 		expect(code.split("\n")).toHaveLength(5);
 		expect(marked.startsWith("&lt;p>word word")).toBe(true);
@@ -200,6 +225,7 @@ describe("buildXmlExcerpt", () => {
 		} as unknown as XML;
 		const { code } = buildXmlExcerpt(feed, [
 			{
+				kind: "element",
 				path: [
 					["rss", 0],
 					["channel", 0],
@@ -230,9 +256,7 @@ describe("buildXmlExcerpt", () => {
 								{
 									"podcast:valueRecipient": Array.from(
 										{ length: 7 },
-										(_, n) => ({
-											"@attributes": [{ name: `R${n}` }],
-										}),
+										(_, n) => ({ "@attributes": [{ name: `R${n}` }] }),
 									),
 								},
 							],
@@ -243,6 +267,7 @@ describe("buildXmlExcerpt", () => {
 		} as unknown as XML;
 		const { code } = buildXmlExcerpt(feed, [
 			{
+				kind: "element",
 				path: [
 					["rss", 0],
 					["channel", 0],

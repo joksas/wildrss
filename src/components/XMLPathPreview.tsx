@@ -10,39 +10,33 @@ import { Button } from "react-aria-components";
 import { twMerge } from "tailwind-merge";
 import type { XML } from "@/lib/feed";
 import { formatInteger } from "@/lib/number";
-import type { Occurrence } from "@/lib/tests/_index";
+import type { Anchor } from "@/lib/tests/_index";
 import { buildXmlExcerpt, type XmlExcerpt } from "@/lib/xml_excerpt";
 
 const highlighter = createHighlighter({ languages: [html] });
 
-/** Occurrences shown before the excerpt is expanded */
+/** Anchors shown before the excerpt is expanded */
 const COLLAPSED_LIMIT = 3;
 
-/** Highlighted XML excerpt of the feed elements at the given occurrences */
+/** Highlighted XML excerpt of the feed with every anchor marked */
 export function XmlPathPreview({
 	xml,
-	occurrences,
-	attribute,
-	text,
+	anchors,
 	className,
 }: {
 	xml: XML;
-	occurrences: Occurrence[];
-	attribute?: string;
-	text?: boolean;
+	anchors: Anchor[];
 	className?: string;
 }) {
 	const [expanded, setExpanded] = useState(false);
-	const collapsible = occurrences.length > COLLAPSED_LIMIT;
+	const collapsible = anchors.length > COLLAPSED_LIMIT;
 
 	const lines = useMemo(() => {
-		const excerpt = buildXmlExcerpt(xml, occurrences, {
-			attribute,
-			text,
+		const excerpt = buildXmlExcerpt(xml, anchors, {
 			limit: expanded ? undefined : COLLAPSED_LIMIT,
 		});
 		return _renderLines(excerpt);
-	}, [xml, occurrences, attribute, text, expanded]);
+	}, [xml, anchors, expanded]);
 
 	return (
 		<div className={twMerge("border-rule bg-paper-deep/50 border", className)}>
@@ -75,7 +69,7 @@ export function XmlPathPreview({
 					/>
 					{expanded
 						? `Show first ${formatInteger(COLLAPSED_LIMIT)}`
-						: `Show all ${formatInteger(occurrences.length)} tags`}
+						: `Show all ${formatInteger(anchors.length)}`}
 				</Button>
 			)}
 		</div>

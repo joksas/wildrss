@@ -1,114 +1,72 @@
 import * as z from "zod";
-import type { XML } from "../feed";
 import { getUrlExtension } from "../url";
-import type { Path, Test, TestArgs, TestOutput } from "./_index";
-import { checkTag } from "./_utils";
+import type { Test, TestArgs, TestOutput } from "./_index";
+import {
+	checkTag,
+	getParents,
+	ITEM_LEVELS,
+	type UnanchoredOutput,
+} from "./_utils";
 
-// Constants
 const GIF_WARN_MESSAGE =
-  "GIFs take up a large amount of listeners' storage and are not supported on all apps";
+	"GIFs take up a large amount of listeners' storage and are not supported on all apps";
 
 export default {
-  key: "itunes:image",
-  group: "itunes",
-  name: <code>&lt;itunes:image&gt;</code>,
-  test: async ({ xml }: TestArgs) => {
-    const outputs: TestOutput[] = [];
+	key: "itunes:image",
+	group: "itunes",
+	name: <code>&lt;itunes:image&gt;</code>,
+	test: async ({ xml }: TestArgs) => {
+		const outputs: TestOutput[] = [];
+		for (const { level, tag, path } of getParents(xml, [
+			"channel",
+			...ITEM_LEVELS,
+		])) {
+			const images = tag["itunes:image"];
+			outputs.push(
+				...checkTag(images, "itunes:image", path, {
+					limits: { min: level === "channel" ? 1 : 0, max: 1 },
+					attributes: [
+						{
+							name: "href",
+							requirement: "required",
+							validator: ({ attributes }) => _checkHref(attributes.href),
+						},
+					],
+				}),
+			);
 
-    outputs.push(
-      ..._testImage(
-        xml.rss?.at(0)?.channel?.at(0)?.["itunes:image"],
-        [
-          ["rss", 0],
-          ["channel", 0],
-        ],
-        true,
-      ),
-    );
-
-    const items = xml.rss?.at(0)?.channel?.at(0)?.item ?? [];
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      outputs.push(
-        ..._testImage(
-          item["itunes:image"],
-          [
-            ["rss", 0],
-            ["channel", 0],
-            ["item", i],
-          ],
-          false,
-        ),
-      );
-    }
-
-    return outputs;
-  },
+			const image = images?.at(0);
+			const textURL = image?.["@text"]?.trim();
+			if (
+				image &&
+				!image["@attributes"]?.[0]?.href &&
+				textURL &&
+				z.url().safeParse(textURL).success
+			)
+				outputs.push({
+					status: "error",
+					message: (
+						<>
+							Image URL is given as text - it must be given in the{" "}
+							<code>href</code> attribute instead
+						</>
+					),
+					anchors: [{ kind: "text", path: [...path, ["itunes:image", 0]] }],
+				});
+		}
+		return outputs;
+	},
 } satisfies Test;
 
-function _testImage(
-  tags: XML[] | undefined,
-  path: Path,
-  required: boolean,
-): TestOutput[] {
-  const outputs: TestOutput[] = [];
+function _checkHref(href: string | undefined): UnanchoredOutput[] {
+	if (!href) return [];
+	const parsed = z.url().safeParse(href);
+	if (!parsed.success) return [{ status: "error", message: "Not a URL" }];
 
-  outputs.push(
-    ...checkTag(tags, "itunes:image", path, {
-      limits: required ? { min: 1, max: 1 } : { min: 0, max: 1 },
-      attributes: [{ name: "href", type: "required" }],
-      children: [],
-    }),
-  );
-
-  const newPath: Path = [...path, ["itunes:image", 0]];
-
-  const hrefRaw = tags?.at(0)?.["@attributes"]?.at(0)?.href;
-  const textURL = tags?.at(0)?.["@text"]?.trim();
-  if (!hrefRaw && textURL && z.url().safeParse(textURL).success) {
-    outputs.push({
-      status: "error",
-      message: (
-        <>
-          Image URL is given as text - it must be given in the{" "}
-          <code>href</code> attribute instead
-        </>
-      ),
-      path: newPath,
-      text: true,
-    });
-  }
-  if (!hrefRaw) return outputs;
-
-  const hrefParsed = z.url().safeParse(hrefRaw);
-  if (!hrefParsed.success) {
-    outputs.push({
-      status: "error",
-      message: "Not a URL",
-      path: newPath,
-    });
-    return outputs;
-  }
-
-  const href = hrefParsed.data;
-
-  const extension = getUrlExtension(href);
-  if (!extension) {
-    outputs.push({
-      status: "error",
-      message: "URL is missing an extension",
-      path: newPath,
-      attribute: "href",
-    });
-  }
-  if (extension === "gif") {
-    outputs.push({
-      status: "warn",
-      message: GIF_WARN_MESSAGE,
-      path: newPath,
-      attribute: "href",
-    });
-  }
-
-  return outputs;
+	const extension = getUrlExtension(parsed.data);
+	if (!extension)
+		return [{ status: "error", message: "URL is missing an extension" }];
+	if (extension === "gif")
+		return [{ status: "warn", message: GIF_WARN_MESSAGE }];
+	return [];
 }

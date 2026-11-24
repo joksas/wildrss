@@ -2,6 +2,7 @@ import * as z from "zod";
 import { formatInteger } from "../number";
 import type { Test, TestArgs, TestOutput } from "./_index";
 import {
+	checkOption,
 	checkTag,
 	getParents,
 	ITEM_LEVELS,
@@ -69,14 +70,7 @@ function _checkValue(text: string | undefined): UnanchoredOutput[] {
 				),
 			},
 		];
-	return [
-		{
-			status: "error",
-			message: (
-				<>
-					Expected <code>true</code> or <code>false</code>
-				</>
-			),
-		},
-	];
+	return checkOption(value ?? "", ["true", "false"], {
+		aliases: { explicit: "true", clean: "false" },
+	});
 }

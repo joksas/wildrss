@@ -45,7 +45,14 @@ export default {
 						{
 							name: "protocol",
 							requirement: "required",
-							schema: z.enum(PROTOCOLS),
+							schema: z.enum(PROTOCOLS).meta({
+								aliases: {
+									mastodon: "activitypub",
+									fediverse: "activitypub",
+									bluesky: "atproto",
+									x: "twitter",
+								},
+							}),
 						},
 						{
 							name: "uri",

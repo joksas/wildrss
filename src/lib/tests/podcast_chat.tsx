@@ -27,7 +27,9 @@ export default {
 						{
 							name: "protocol",
 							requirement: "required",
-							schema: z.enum(ALLOWED_PROTOCOLS),
+							schema: z.enum(ALLOWED_PROTOCOLS).meta({
+								aliases: { jabber: "xmpp" },
+							}),
 						},
 						{ name: "accountId", requirement: "optional", schema: NONEMPTY },
 						{ name: "space", requirement: "optional", schema: NONEMPTY },

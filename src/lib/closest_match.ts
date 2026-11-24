@@ -1,5 +1,5 @@
 /** Largest share of the longer string that may differ for a candidate to count as a likely intended value */
-const MAX_DIFFERENCE_RATIO = 0.2;
+const MAX_DIFFERENCE_RATIO = 0.25;
 
 /** Edits needed to turn `a` into `b`: insertions, deletions, substitutions and adjacent transpositions */
 export function editDistance(a: string, b: string): number {

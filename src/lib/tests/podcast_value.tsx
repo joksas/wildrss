@@ -15,7 +15,9 @@ import {
 } from "./_utils";
 
 const KEYSEND_ADDRESS_LENGTH = 66;
-const RECIPIENT_TYPES = z.enum(["node", "lnaddress"]);
+const RECIPIENT_TYPES = z.enum(["node", "lnaddress"]).meta({
+	aliases: { keysend: "node", "lightning address": "lnaddress" },
+});
 const BOOLEAN = z.stringbool({ truthy: ["true"], falsy: ["false"] });
 const VALUE_RECIPIENT = <code>&lt;podcast:valueRecipient&gt;</code>;
 const REMOTE_ITEM = <code>&lt;podcast:remoteItem&gt;</code>;

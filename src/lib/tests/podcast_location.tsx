@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { COUNTRY_CODES } from "../countries";
+import { COUNTRY_CODE_ALIASES, COUNTRY_CODES } from "../countries";
 import type { Test, TestArgs } from "./_index";
 import {
 	checkSchema,
@@ -74,10 +74,16 @@ function _checkCountry(value: string | undefined): UnanchoredOutput[] {
 	if (value === undefined) return [];
 	const code = value.trim();
 	if (COUNTRY_CODES.has(code.toUpperCase())) return [];
+	const intended = COUNTRY_CODE_ALIASES[code.toUpperCase()];
 	return [
 		{
 			status: "error",
-			message: (
+			message: intended ? (
+				<>
+					Expected a two-letter ISO 3166-1 country code - did you mean{" "}
+					<code>{intended}</code>?
+				</>
+			) : (
 				<>
 					Expected a two-letter ISO 3166-1 country code such as <code>US</code>
 				</>

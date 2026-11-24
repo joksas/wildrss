@@ -120,6 +120,15 @@ const CATEGORIES = {
 } as const satisfies Record<string, readonly string[]>;
 type Category = keyof typeof CATEGORIES;
 const CATEGORY_NAMES = Object.keys(CATEGORIES) as Category[];
+/** Top-level categories Apple renamed in August 2019 (podnews.net/article/apple-changed-podcast-categories-2019) */
+const RENAMED_CATEGORIES: Record<string, Category> = {
+	"games & hobbies": "Leisure",
+	"government & organizations": "Government",
+	health: "Health & Fitness",
+	"news & politics": "News",
+	"science & medicine": "Science",
+	"sports & recreation": "Sports",
+};
 
 export default {
 	key: TAG,
@@ -214,6 +223,19 @@ function _checkCategory(name: string | undefined): UnanchoredOutput[] {
 							{"<"}
 							{TAG} text="{parent}"{">"}
 						</code>
+					</>
+				),
+			},
+		];
+
+	const renamed = RENAMED_CATEGORIES[name.trim().toLowerCase()];
+	if (renamed)
+		return [
+			{
+				status: "error",
+				message: (
+					<>
+						Apple renamed <code>{name}</code> to <code>{renamed}</code> in 2019
 					</>
 				),
 			},

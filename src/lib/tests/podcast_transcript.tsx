@@ -1,4 +1,5 @@
 import { findClosestMatch } from "../closest_match";
+import { MIME_TYPE_ALIASES } from "../mime_types";
 import { formatInteger } from "../number";
 import type { Test, TestArgs, TestOutput } from "./_index";
 import {
@@ -17,14 +18,6 @@ const TRANSCRIPT_TYPES = [
 	"application/json",
 	"application/x-subrip",
 ] as const;
-const TRANSCRIPT_TYPE_CORRECTIONS: Record<string, string> = {
-	"application/srt": "application/x-subrip",
-	"text/srt": "application/x-subrip",
-	"text/x-subrip": "application/x-subrip",
-	"application/x-srt": "application/x-subrip",
-	"application/vtt": "text/vtt",
-	"text/json": "application/json",
-};
 const CAPTIONS_REL = "captions";
 
 export default {
@@ -95,9 +88,11 @@ function _checkType(value: string | undefined): UnanchoredOutput[] {
 	const type = value.trim().toLowerCase();
 	if ((TRANSCRIPT_TYPES as readonly string[]).includes(type)) return [];
 
+	const alias = MIME_TYPE_ALIASES[type];
 	const correction =
-		TRANSCRIPT_TYPE_CORRECTIONS[type] ??
-		findClosestMatch(type, TRANSCRIPT_TYPES);
+		alias && (TRANSCRIPT_TYPES as readonly string[]).includes(alias)
+			? alias
+			: findClosestMatch(type, TRANSCRIPT_TYPES);
 	return [
 		{
 			status: "warn",

@@ -4,3 +4,9 @@ export const COUNTRY_CODES: ReadonlySet<string> = new Set(
 		" ",
 	),
 );
+
+/** Codes reserved for other uses, such as UK and EL in EU usage, mapped to the assigned code of the same country */
+export const COUNTRY_CODE_ALIASES: Readonly<Record<string, string>> = {
+	UK: "GB",
+	EL: "GR",
+};

@@ -30,3 +30,28 @@ export const KNOWN_MIME_TYPES = [
 
 /** A type and subtype separated by a slash, optionally followed by parameters */
 export const MIME_TYPE_FORMAT = /^[\w.+-]+\/[\w.+-]+(?:\s*;.*)?$/;
+
+/** Unofficial spellings, in lower case, mapped to the known type they stand for */
+export const MIME_TYPE_ALIASES: Record<string, string> = {
+	"audio/mpeg3": "audio/mpeg",
+	"audio/x-mpeg": "audio/mpeg",
+	"audio/x-mpeg-3": "audio/mpeg",
+	"audio/x-mp3": "audio/mpeg",
+	"audio/mpg": "audio/mpeg",
+	"audio/x-aac": "audio/aac",
+	"audio/m4b": "audio/mp4",
+	"audio/x-m4b": "audio/mp4",
+	"video/mov": "video/quicktime",
+	"video/m4v": "video/x-m4v",
+	"image/jpg": "image/jpeg",
+	"image/pjpeg": "image/jpeg",
+	"application/vtt": "text/vtt",
+	"text/json": "application/json",
+	"application/srt": "application/x-subrip",
+	"application/x-srt": "application/x-subrip",
+	"text/srt": "application/x-subrip",
+	"text/x-subrip": "application/x-subrip",
+	"application/m3u8": "application/x-mpegURL",
+	"application/x-m3u8": "application/x-mpegURL",
+	"application/chapters+json": "application/json+chapters",
+};

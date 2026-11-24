@@ -4,6 +4,16 @@ import { checkOption, checkTagAtLevels, ITEM_LEVELS } from "./_utils";
 
 const TYPES = ["full", "trailer", "bonus"] as const;
 type EpisodeType = (typeof TYPES)[number];
+/** Words for Apple's episode types: a trailer is a short promotional piece, a bonus is extra content */
+const EPISODE_TYPE_ALIASES: Record<string, EpisodeType> = {
+	episode: "full",
+	regular: "full",
+	normal: "full",
+	teaser: "trailer",
+	preview: "trailer",
+	promo: "trailer",
+	extra: "bonus",
+};
 
 export default {
 	key: "itunes:episodeType",
@@ -23,7 +33,10 @@ export default {
 					counts[type]++;
 					return [];
 				}
-				return checkOption(text?.trim() ?? "", TYPES, { ignoreCase: true });
+				return checkOption(text?.trim() ?? "", TYPES, {
+					ignoreCase: true,
+					aliases: EPISODE_TYPE_ALIASES,
+				});
 			},
 		});
 		const special = (["trailer", "bonus"] as const).filter(

@@ -30,6 +30,10 @@ describe("findClosestMatch", () => {
 		).toBe("application/x-mpegURL");
 	});
 
+	it("accepts one edit in four characters", () => {
+		expect(findClosestMatch("ful", ["full", "trailer", "bonus"])).toBe("full");
+	});
+
 	it("rejects a short value where one edit changes half of it", () => {
 		expect(findClosestMatch("UK", ["UA", "GB"])).toBeUndefined();
 	});

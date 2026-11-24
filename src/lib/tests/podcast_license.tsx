@@ -17,6 +17,9 @@ const KNOWN_LICENSES = [
 	"cc-by-nc-nd-4.0",
 	"pod-v4v-1.0",
 ];
+const LICENSE_ALIASES: Record<string, string> = {
+	"all rights reserved": "arr",
+};
 
 export default {
 	key: "podcast:license",
@@ -37,7 +40,9 @@ function _checkLicense(
 	const problems = [...checkSchema(NONEMPTY, text)];
 	if (problems.length > 0 || url !== undefined) return problems;
 	if (KNOWN_LICENSES.includes(text?.trim().toLowerCase() ?? "")) return [];
-	const closest = findClosestMatch(text ?? "", KNOWN_LICENSES);
+	const closest =
+		LICENSE_ALIASES[text?.trim().toLowerCase() ?? ""] ??
+		findClosestMatch(text ?? "", KNOWN_LICENSES);
 	return [
 		{
 			status: "warn",

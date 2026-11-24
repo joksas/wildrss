@@ -74,6 +74,15 @@ describe("checkStructure", () => {
 		]);
 	});
 
+	it("compares tag names without their shared namespace prefix", () => {
+		expect(summarize(run("<podcast:liveValue/>"))).toEqual([
+			[
+				"podcast:namespace",
+				"<podcast:liveValue> is not part of the podcast namespace - apps will likely ignore it in <channel>",
+			],
+		]);
+	});
+
 	it("reports a misplaced tag to its own test and marks it", () => {
 		const findings = run(
 			"<itunes:owner><itunes:name>N</itunes:name><itunes:new-feed-url>https://b.test</itunes:new-feed-url></itunes:owner>",

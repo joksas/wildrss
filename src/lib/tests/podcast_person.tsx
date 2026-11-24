@@ -93,6 +93,7 @@ const TAXONOMY = {
 	"video post-production": ["editor", "assistant editor"],
 } as const satisfies Record<string, readonly string[]>;
 type Group = keyof typeof TAXONOMY;
+const ROLE_ALIASES: Record<string, string> = { presenter: "host" };
 
 export default {
 	key: "podcast:person",
@@ -203,7 +204,9 @@ function _checkRole(
 	const groupsWithRole = _groupsWithRole(role);
 
 	if (groupsWithRole.length === 0) {
-		const closest = findClosestMatch(role, Object.values(TAXONOMY).flat());
+		const closest =
+			ROLE_ALIASES[role] ??
+			findClosestMatch(role, Object.values(TAXONOMY).flat());
 		return [
 			{
 				status: "warn",

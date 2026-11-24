@@ -41,12 +41,7 @@ export function checkStructure(xml: XML): StructureFindings {
 				else
 					report(
 						placement.owner,
-						_unrecognizedTag(
-							name,
-							parent,
-							findClosestMatch(name, Object.keys(ELEMENTS)),
-							path,
-						),
+						_unrecognizedTag(name, parent, _closestElementName(name), path),
 					);
 				return;
 			}
@@ -214,6 +209,18 @@ function _checkAttributes(
 		);
 	}
 	return outputs;
+}
+
+/** The known element of the same namespace closest to `name`, comparing names without their shared prefix */
+function _closestElementName(name: string): string | undefined {
+	const prefix = name.includes(":") ? name.slice(0, name.indexOf(":") + 1) : "";
+	const localNames = Object.keys(ELEMENTS)
+		.filter((known) =>
+			prefix ? known.startsWith(prefix) : !known.includes(":"),
+		)
+		.map((known) => known.slice(prefix.length));
+	const closest = findClosestMatch(name.slice(prefix.length), localNames);
+	return closest && prefix + closest;
 }
 
 function _findIgnoringCase(

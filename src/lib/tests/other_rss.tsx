@@ -23,6 +23,16 @@ const DAYS = [
 	"Saturday",
 	"Sunday",
 ];
+const DAY = z.enum(DAYS).meta({
+	aliases: Object.fromEntries(
+		DAYS.flatMap((day) => {
+			const abbreviations = [day.slice(0, 3)];
+			if (day === "Tuesday") abbreviations.push("Tues");
+			if (day === "Thursday") abbreviations.push("Thur", "Thurs");
+			return abbreviations.map((short) => [short.toLowerCase(), day]);
+		}),
+	),
+});
 const HOUR = z
 	.string()
 	.trim()
@@ -176,7 +186,7 @@ function _checkSkipped(channel: XML): TestOutput[] {
 	if (skipDays)
 		outputs.push(
 			...checkTag(skipDays.day, "day", [...CHANNEL_PATH, ["skipDays", 0]], {
-				text: ({ text }) => checkSchema(z.enum(DAYS), text?.trim()),
+				text: ({ text }) => checkSchema(DAY, text?.trim()),
 			}),
 		);
 	return outputs;

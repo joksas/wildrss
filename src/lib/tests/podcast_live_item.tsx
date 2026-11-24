@@ -32,7 +32,15 @@ export default {
 					{
 						name: "status",
 						requirement: "required",
-						schema: z.enum(LIVE_STATUSES),
+						schema: z.enum(LIVE_STATUSES).meta({
+							aliases: {
+								upcoming: "pending",
+								scheduled: "pending",
+								ongoing: "live",
+								finished: "ended",
+								completed: "ended",
+							},
+						}),
 					},
 					{
 						name: "start",

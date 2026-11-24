@@ -2,11 +2,22 @@ import { isValidElement, type ReactNode } from "react";
 import * as z from "zod";
 import { findClosestMatch } from "../closest_match";
 import type { XML } from "../feed";
-import { KNOWN_MIME_TYPES, MIME_TYPE_FORMAT } from "../mime_types";
+import {
+	KNOWN_MIME_TYPES,
+	MIME_TYPE_ALIASES,
+	MIME_TYPE_FORMAT,
+} from "../mime_types";
 import { formatInteger } from "../number";
 import { parseRFC2822, RFC_2822_EXAMPLE } from "../rfc2822";
 import type { AttributeName, ElementName } from "./_elements";
 import type { Anchor, OutputStatus, Path, TestOutput } from "./_index";
+
+declare module "zod" {
+	interface GlobalMeta {
+		/** Common wrong values, in lower case, mapped to the option they stand for in this field */
+		aliases?: Record<string, string>;
+	}
+}
 
 /** An output before the caller anchors it to a place in the feed */
 export type UnanchoredOutput = {
@@ -273,16 +284,21 @@ export function checkSchema(
 	value: string | undefined,
 ): UnanchoredOutput[] {
 	if (schema instanceof z.ZodEnum)
-		return checkOption(value ?? "", schema.options as string[]);
+		return checkOption(value ?? "", schema.options as string[], {
+			aliases: schema.meta()?.aliases,
+		});
 	const error = schema.safeParse(value).error;
 	return error ? [{ status: "error", message: error }] : [];
 }
 
-/** An error when the value is not one of the options, suggesting the option most likely intended */
+/** An error when the value is not one of the options, suggesting the option an alias or near spelling stands for */
 export function checkOption(
 	value: string | undefined,
 	options: readonly string[],
-	{ ignoreCase = false }: { ignoreCase?: boolean } = {},
+	{
+		ignoreCase = false,
+		aliases = {},
+	}: { ignoreCase?: boolean; aliases?: Record<string, string> } = {},
 ): UnanchoredOutput[] {
 	if (value === undefined) return [];
 	const normalize = (option: string) =>
@@ -290,7 +306,8 @@ export function checkOption(
 	if (options.some((option) => normalize(option) === normalize(value)))
 		return [];
 
-	const closest = findClosestMatch(value, options);
+	const closest =
+		aliases[value.trim().toLowerCase()] ?? findClosestMatch(value, options);
 	return [
 		{
 			status: "error",
@@ -334,7 +351,7 @@ export function checkMimeType(value: string | undefined): UnanchoredOutput[] {
 	const problem = MIME_TYPE_FORMAT.test(trimmed)
 		? "Unrecognized MIME type"
 		: "Malformed MIME type";
-	const closest = findClosestMatch(essence, KNOWN_MIME_TYPES);
+	const closest = MIME_TYPE_ALIASES[essence] ?? _closestMimeType(essence);
 	return [
 		{
 			status: "error",
@@ -349,8 +366,23 @@ export function checkMimeType(value: string | undefined): UnanchoredOutput[] {
 	];
 }
 
-export const TRUE_FALSE = z.enum(["true", "false"]);
-export const YES_NO = z.enum(["yes", "no"]);
+/** The known type closest to `essence`, comparing subtypes when known types share its top-level type */
+function _closestMimeType(essence: string): string | undefined {
+	const prefix = essence.slice(0, essence.indexOf("/") + 1);
+	const subtypes = KNOWN_MIME_TYPES.filter(
+		(type) => prefix && type.toLowerCase().startsWith(prefix),
+	).map((type) => type.slice(prefix.length));
+	if (subtypes.length === 0) return findClosestMatch(essence, KNOWN_MIME_TYPES);
+	const closest = findClosestMatch(essence.slice(prefix.length), subtypes);
+	return closest && prefix + closest;
+}
+
+export const TRUE_FALSE = z
+	.enum(["true", "false"])
+	.meta({ aliases: { yes: "true", no: "false" } });
+export const YES_NO = z
+	.enum(["yes", "no"])
+	.meta({ aliases: { true: "yes", false: "no" } });
 
 /** A whole number of zero or more */
 export const NATURAL_NUMBER = z
@@ -382,7 +414,12 @@ export function checkAppleYes(text: string | undefined): UnanchoredOutput[] {
 	return [
 		{
 			status: "warn",
-			message: (
+			message: ["true", "1"].includes(value.toLowerCase()) ? (
+				<>
+					Apple Podcasts acts only on <code>Yes</code> - did you mean{" "}
+					<code>Yes</code>?
+				</>
+			) : (
 				<>
 					Apple Podcasts acts only on <code>Yes</code> - <code>{value}</code>{" "}
 					has no effect
@@ -434,6 +471,13 @@ export function checkLanguageTag(
 	value: string | undefined,
 ): UnanchoredOutput[] {
 	if (value === undefined) return [];
+	const intended = _intendedLanguageTag(value);
+	const suggestion = intended && (
+		<>
+			{" "}
+			- did you mean <code>{intended}</code>?
+		</>
+	);
 	try {
 		const [locale] = Intl.getCanonicalLocales(value.trim());
 		if (locale && _languageName(locale) === undefined)
@@ -443,7 +487,7 @@ export function checkLanguageTag(
 					message: (
 						<>
 							<code>{value}</code> is well-formed, but its language code is not
-							a known ISO 639 code
+							a known ISO 639 code{suggestion}
 						</>
 					),
 				},
@@ -453,7 +497,9 @@ export function checkLanguageTag(
 		return [
 			{
 				status: "error",
-				message: (
+				message: intended ? (
+					<>Expected a BCP 47 language tag{suggestion}</>
+				) : (
 					<>
 						Expected a BCP 47 language tag such as <code>en</code> or{" "}
 						<code>pt-BR</code> - found <code>{value}</code>
@@ -464,10 +510,39 @@ export function checkLanguageTag(
 	}
 }
 
+/** The tag a malformed or unknown language value stands for: a language name, or underscores in place of hyphens */
+function _intendedLanguageTag(value: string): string | undefined {
+	const trimmed = value.trim();
+	const byName = LANGUAGE_CODES_BY_NAME.get(trimmed.toLowerCase());
+	if (byName) return byName;
+	if (!trimmed.includes("_")) return undefined;
+	try {
+		const [locale] = Intl.getCanonicalLocales(trimmed.replaceAll("_", "-"));
+		return locale && _languageName(locale) !== undefined ? locale : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], {
 	type: "language",
 	fallback: "none",
 });
+
+/** Current two-letter ISO 639-1 codes keyed by their lower-case English language names */
+const LANGUAGE_CODES_BY_NAME: ReadonlyMap<string, string> = (() => {
+	const letters = "abcdefghijklmnopqrstuvwxyz";
+	const codes = new Map<string, string>();
+	for (const first of letters)
+		for (const second of letters) {
+			const code = first + second;
+			const name = LANGUAGE_NAMES.of(code);
+			const key = name?.toLowerCase();
+			if (key && !codes.has(key) && Intl.getCanonicalLocales(code)[0] === code)
+				codes.set(key, code);
+		}
+	return codes;
+})();
 
 /** English name of a language tag's primary language, or undefined when the code is unknown */
 function _languageName(locale: string): string | undefined {

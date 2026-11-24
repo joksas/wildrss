@@ -100,7 +100,14 @@ export default {
 								{
 									name: "type",
 									requirement: "required",
-									schema: z.enum(["sri", "pgp-signature"]),
+									schema: z.enum(["sri", "pgp-signature"]).meta({
+										aliases: {
+											sha256: "sri",
+											sha384: "sri",
+											sha512: "sri",
+											pgp: "pgp-signature",
+										},
+									}),
 								},
 								{
 									name: "value",

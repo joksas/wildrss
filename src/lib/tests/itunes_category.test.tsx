@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parseFeed } from "../feed";
 import type { TestArgs, TestOutput } from "./_index";
@@ -44,6 +46,20 @@ describe("itunes:category", () => {
 				anchors: [],
 			},
 		]);
+	});
+
+	it("names the category Apple renamed an old one to", async () => {
+		const outputs = await runOnChannel(
+			`<itunes:category text="Games &amp; Hobbies"/>`,
+		);
+		const errors = outputs.filter((output) => output.status === "error");
+		expect(
+			errors.map((output) =>
+				renderToStaticMarkup(<span>{output.message as ReactNode}</span>)
+					.replace(/<[^>]+>/g, "")
+					.replaceAll("&amp;", "&"),
+			),
+		).toEqual(["Apple renamed Games & Hobbies to Leisure in 2019"]);
 	});
 
 	it("rejects a category with the wrong case", async () => {

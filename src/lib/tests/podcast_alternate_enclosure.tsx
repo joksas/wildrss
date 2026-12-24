@@ -1,19 +1,22 @@
 import * as z from "zod";
-import type { Path, Test, TestArgs, TestOutput } from "./_index";
+import type {
+	Path,
+	Test,
+	TestArgs,
+	TestOutput,
+	UnanchoredOutput,
+} from "./_index";
+import { checkLanguageTag } from "./_language";
+import { getParents, ITEM_LEVELS } from "./_parents";
+import { checkTag, optionalTagAbsent } from "./_tags";
 import {
-	checkLanguageTag,
 	checkMimeType,
-	checkTag,
 	DECIMAL_NUMBER,
-	getParents,
-	ITEM_LEVELS,
 	NATURAL_NUMBER,
 	NONEMPTY,
-	optionalTagAbsent,
 	TRUE_FALSE,
-	type UnanchoredOutput,
 	URI,
-} from "./_utils";
+} from "./_values";
 
 /** Subresource integrity hashes, each an algorithm and a base64 digest such as sha384-ExVq… */
 const SRI = /^(?:sha256|sha384|sha512)-[A-Za-z0-9+/]+={0,2}(?:\?\S*)?$/;

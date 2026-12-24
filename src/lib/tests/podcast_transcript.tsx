@@ -1,15 +1,11 @@
-import { findClosestMatch } from "../closest_match";
+import { findAlias, findClosestMatch } from "../closest_match";
 import { MIME_TYPE_ALIASES } from "../mime_types";
-import { formatInteger } from "../number";
-import type { Test, TestArgs, TestOutput } from "./_index";
-import {
-	checkHypertextURL,
-	checkLanguageTag,
-	checkTag,
-	getParents,
-	optionalTagAbsent,
-	type UnanchoredOutput,
-} from "./_utils";
+import { formatInteger, pluralize } from "../number";
+import type { Test, TestArgs, UnanchoredOutput } from "./_index";
+import { checkLanguageTag } from "./_language";
+import { countTags, getParents, ITEM_LEVELS } from "./_parents";
+import { checkTagAtLevels } from "./_tags";
+import { checkHypertextURL } from "./_values";
 
 const TRANSCRIPT_TYPES = [
 	"text/plain",
@@ -17,7 +13,7 @@ const TRANSCRIPT_TYPES = [
 	"text/vtt",
 	"application/json",
 	"application/x-subrip",
-] as const;
+];
 const CAPTIONS_REL = "captions";
 
 export default {
@@ -25,56 +21,44 @@ export default {
 	group: "podcast",
 	name: <code>&lt;podcast:transcript&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
-		const outputs: TestOutput[] = [];
-		const parents = getParents(xml, ["item", "podcast:liveItem"]);
-		let numTranscripts = 0;
-		let numParentsWithTranscripts = 0;
-		for (const { tag, path } of parents) {
-			const transcripts = tag["podcast:transcript"];
-			numTranscripts += transcripts?.length ?? 0;
-			if (transcripts) numParentsWithTranscripts++;
-			outputs.push(
-				...checkTag(transcripts, "podcast:transcript", path, {
-					attributes: [
-						{
-							name: "url",
-							requirement: "required",
-							validator: ({ attributes }) => checkHypertextURL(attributes.url),
-						},
-						{
-							name: "type",
-							requirement: "required",
-							validator: ({ attributes }) => _checkType(attributes.type),
-						},
-						{
-							name: "language",
-							requirement: "optional",
-							validator: ({ attributes }) =>
-								checkLanguageTag(attributes.language),
-						},
-						{
-							name: "rel",
-							requirement: "optional",
-							validator: ({ attributes }) => _checkRel(attributes.rel),
-						},
-					],
-				}),
-			);
-		}
+		const outputs = checkTagAtLevels(xml, "podcast:transcript", ITEM_LEVELS, {
+			attributes: [
+				{
+					name: "url",
+					requirement: "required",
+					validator: ({ attributes }) => checkHypertextURL(attributes.url),
+				},
+				{
+					name: "type",
+					requirement: "required",
+					validator: ({ attributes }) => _checkType(attributes.type),
+				},
+				{
+					name: "language",
+					requirement: "optional",
+					validator: ({ attributes }) => checkLanguageTag(attributes.language),
+				},
+				{
+					name: "rel",
+					requirement: "optional",
+					validator: ({ attributes }) => _checkRel(attributes.rel),
+				},
+			],
+		});
+		const count = countTags(xml, "podcast:transcript", ITEM_LEVELS);
+		if (count === 0) return outputs;
 
-		if (numTranscripts === 0)
-			return [...outputs, optionalTagAbsent("podcast:transcript")];
-
+		const parents = getParents(xml, ITEM_LEVELS);
+		const parentCount = parents.filter(
+			({ tag }) => tag["podcast:transcript"],
+		).length;
 		outputs.push({
 			status: "info",
 			message: (
 				<>
-					Found {formatInteger(numTranscripts)}{" "}
-					<code>&lt;podcast:transcript&gt;</code>{" "}
-					{numTranscripts === 1 ? "tag" : "tags"} in{" "}
-					{formatInteger(numParentsWithTranscripts)} of{" "}
-					{formatInteger(parents.length)}{" "}
-					{parents.length === 1 ? "episode" : "episodes"}
+					Found {formatInteger(count)} <code>&lt;podcast:transcript&gt;</code>{" "}
+					{pluralize(count, "tag")} in {formatInteger(parentCount)} of{" "}
+					{formatInteger(parents.length)} {pluralize(parents.length, "episode")}
 				</>
 			),
 			anchors: [],
@@ -86,11 +70,11 @@ export default {
 function _checkType(value: string | undefined): UnanchoredOutput[] {
 	if (value === undefined) return [];
 	const type = value.trim().toLowerCase();
-	if ((TRANSCRIPT_TYPES as readonly string[]).includes(type)) return [];
+	if (TRANSCRIPT_TYPES.includes(type)) return [];
 
-	const alias = MIME_TYPE_ALIASES[type];
+	const alias = findAlias(type, MIME_TYPE_ALIASES);
 	const correction =
-		alias && (TRANSCRIPT_TYPES as readonly string[]).includes(alias)
+		alias && TRANSCRIPT_TYPES.includes(alias)
 			? alias
 			: findClosestMatch(type, TRANSCRIPT_TYPES);
 	return [

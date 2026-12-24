@@ -1,5 +1,7 @@
 import type { Test, TestArgs, TestOutput } from "./_index";
-import { CHANNEL_PATH, checkSchema, checkTagAtLevels, YES_NO } from "./_utils";
+import { CHANNEL_PATH, getChannel } from "./_parents";
+import { checkTagAtLevels } from "./_tags";
+import { checkSchema, YES_NO } from "./_values";
 
 /** Platform identifiers of serviceslugs.txt in the podcast namespace repository */
 const SERVICE_SLUGS = new Set(
@@ -33,7 +35,7 @@ export default {
 			text: ({ text }) => checkSchema(YES_NO, text?.trim()),
 		});
 
-		const blocks = xml.rss?.at(0)?.channel?.at(0)?.["podcast:block"] ?? [];
+		const blocks = getChannel(xml)?.["podcast:block"] ?? [];
 		const allowed = blocks.flatMap((block) => {
 			const id = block["@attributes"]?.[0]?.id?.trim();
 			return id && block["@text"]?.trim() === "no" ? [id] : [];

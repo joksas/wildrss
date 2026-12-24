@@ -1,11 +1,7 @@
 import type { Test, TestArgs, TestOutput } from "./_index";
-import {
-	CHANNEL_PATH,
-	checkRFC2822,
-	checkTag,
-	getParents,
-	ITEM_LEVELS,
-} from "./_utils";
+import { CHANNEL_PATH, getChannel, getParents, ITEM_LEVELS } from "./_parents";
+import { checkTag } from "./_tags";
+import { checkRFC2822 } from "./_values";
 
 export default {
 	key: "pubDate",
@@ -13,7 +9,7 @@ export default {
 	name: <code>&lt;pubDate&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
 		const outputs: TestOutput[] = checkTag(
-			xml.rss?.at(0)?.channel?.at(0)?.pubDate,
+			getChannel(xml)?.pubDate,
 			"pubDate",
 			CHANNEL_PATH,
 			{

@@ -1,29 +1,19 @@
 import type { Anchor, Test, TestArgs, TestOutput } from "./_index";
-import {
-	CHANNEL_PATH,
-	checkAppleYes,
-	checkTagAtLevels,
-	getParents,
-	ITEM_LEVELS,
-	isAppleYes,
-} from "./_utils";
+import { ALL_LEVELS, CHANNEL_PATH, getChannel, getParents } from "./_parents";
+import { checkTagAtLevels } from "./_tags";
+import { checkAppleYes, isAppleYes } from "./_values";
 
 export default {
 	key: "itunes:block",
 	group: "itunes",
 	name: <code>&lt;itunes:block&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
-		const outputs = checkTagAtLevels(
-			xml,
-			"itunes:block",
-			["channel", ...ITEM_LEVELS],
-			{
-				max: 1,
-				text: ({ text }) => checkAppleYes(text),
-			},
-		);
+		const outputs = checkTagAtLevels(xml, "itunes:block", ALL_LEVELS, {
+			max: 1,
+			text: ({ text }) => checkAppleYes(text),
+		});
 
-		const channel = xml.rss?.at(0)?.channel?.at(0);
+		const channel = getChannel(xml);
 		if (isAppleYes(channel?.["itunes:block"]?.at(0)?.["@text"]))
 			outputs.push({
 				status: "warn",

@@ -1,28 +1,11 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import * as z from "zod";
-import { parseFeed } from "../feed";
-import type { TestKey, TestOutput } from "./_index";
+import type { TestKey } from "./_index";
+import { CHANNEL_PATH } from "./_parents";
 import { checkStructure } from "./_structure";
-import { CHANNEL_PATH } from "./_utils";
+import { parseChannel, plainText } from "./_testing";
 
 function run(channel: string) {
-	return checkStructure(
-		parseFeed(
-			`<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>T</title>${channel}</channel></rss>`,
-		),
-	);
-}
-
-function text(output: TestOutput): string {
-	return output.message instanceof z.ZodError
-		? output.message.message
-		: renderToStaticMarkup(output.message)
-				.replaceAll("&lt;", "<")
-				.replaceAll("&gt;", ">")
-				.replaceAll("&quot;", '"')
-				.replaceAll("&#x27;", "'")
-				.replace(/<\/?(code|span)>/g, "");
+	return checkStructure(parseChannel(`<title>T</title>${channel}`));
 }
 
 /** Owner and plain message of every finding */
@@ -30,7 +13,7 @@ function summarize(findings: ReturnType<typeof run>): [TestKey, string][] {
 	return Object.entries(findings).flatMap(([owner, outputs]) =>
 		(outputs ?? []).map((output): [TestKey, string] => [
 			owner as TestKey,
-			text(output),
+			plainText(output),
 		]),
 	);
 }

@@ -1,14 +1,9 @@
 import { formatInteger } from "../number";
 import { WebURL } from "../url";
-import type { Path, Test, TestArgs } from "./_index";
-import {
-	CHANNEL_PATH,
-	checkSchema,
-	checkTag,
-	NONEMPTY,
-	optionalTagAbsent,
-	type UnanchoredOutput,
-} from "./_utils";
+import type { Path, Test, TestArgs, UnanchoredOutput } from "./_index";
+import { CHANNEL_PATH, getChannel } from "./_parents";
+import { checkTag, optionalTagAbsent } from "./_tags";
+import { checkSchema, NONEMPTY } from "./_values";
 
 /** Largest sizes RSS 2.0 allows, in pixels */
 const MAX_WIDTH = 144;
@@ -19,7 +14,7 @@ export default {
 	group: "rss",
 	name: <code>&lt;image&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
-		const channel = xml.rss?.at(0)?.channel?.at(0);
+		const channel = getChannel(xml);
 		const images = channel?.image;
 		if (!images?.length) return [optionalTagAbsent("image")];
 

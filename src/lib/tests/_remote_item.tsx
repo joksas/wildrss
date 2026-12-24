@@ -2,7 +2,8 @@ import * as z from "zod";
 import type { XML } from "../feed";
 import { WebURL } from "../url";
 import type { Path, TestOutput } from "./_index";
-import { checkTag } from "./_utils";
+import { checkTag } from "./_tags";
+import { NONEMPTY } from "./_values";
 
 const BASE_MEDIUMS = [
 	"podcast",
@@ -22,8 +23,6 @@ export const MEDIUMS = [
 	...BASE_MEDIUMS.map((medium) => `${medium}L` as const),
 	"mixed",
 ] as const;
-
-const NONEMPTY = z.string().trim().nonempty();
 
 /** Check podcast:remoteItem tags under the given parent path */
 export function checkRemoteItems(

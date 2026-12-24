@@ -43,3 +43,21 @@ export function findClosestMatch(
 	}
 	return tied ? undefined : best;
 }
+
+/** The candidate equal to `value` when case and surrounding whitespace are ignored */
+export function findIgnoringCase(
+	value: string,
+	candidates: readonly string[],
+): string | undefined {
+	const target = value.trim().toLowerCase();
+	return candidates.find((candidate) => candidate.toLowerCase() === target);
+}
+
+/** The value that an alias, keyed in lower case, stands for */
+export function findAlias<T extends string>(
+	value: string,
+	aliases: Readonly<Record<string, T>>,
+): T | undefined {
+	const key = value.trim().toLowerCase();
+	return Object.hasOwn(aliases, key) ? aliases[key] : undefined;
+}

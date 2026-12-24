@@ -1,13 +1,14 @@
-import { findClosestMatch } from "../closest_match";
+import { findClosestMatch, findIgnoringCase } from "../closest_match";
 import type { XML } from "../feed";
 import {
 	ELEMENTS,
 	type ElementSpecification,
 	getHomeOwner,
 	getPlacement,
+	getPrefix,
 	isElementName,
 } from "./_elements";
-import type { Path, TestKey, TestOutput } from "./_index";
+import type { Anchor, Path, TestKey, TestOutput } from "./_index";
 
 /** Findings about tag and attribute names, grouped by the test that owns each element */
 export type StructureFindings = Partial<Record<TestKey, TestOutput[]>>;
@@ -18,7 +19,8 @@ export function checkStructure(xml: XML): StructureFindings {
 	const foreign = new Map<string, Path>();
 
 	function report(owner: TestKey, output: TestOutput): void {
-		findings[owner] = [...(findings[owner] ?? []), output];
+		findings[owner] ??= [];
+		findings[owner].push(output);
 	}
 
 	function visit(element: XML, name: string, parent: string, path: Path): void {
@@ -35,7 +37,7 @@ export function checkStructure(xml: XML): StructureFindings {
 				if (!foreign.has(placement.prefix)) foreign.set(placement.prefix, path);
 				return;
 			case "unrecognized": {
-				const intended = _findIgnoringCase(Object.keys(ELEMENTS), name);
+				const intended = findIgnoringCase(name, Object.keys(ELEMENTS));
 				if (intended && isElementName(intended))
 					report(getHomeOwner(intended), _wrongCaseTag(name, intended, path));
 				else
@@ -114,7 +116,7 @@ function _unrecognizedTag(
 	closest: string | undefined,
 	path: Path,
 ): TestOutput {
-	const prefix = name.includes(":") ? name.slice(0, name.indexOf(":")) : "";
+	const prefix = getPrefix(name);
 	return {
 		status: "warn",
 		message: (
@@ -176,8 +178,8 @@ function _checkAttributes(
 		if (known.includes(attribute)) continue;
 		if (attribute === "xmlns" || attribute.includes(":")) continue;
 
-		const anchors = [{ kind: "attribute", path, name: attribute }] as const;
-		const intended = _findIgnoringCase(known, attribute);
+		const anchors: Anchor[] = [{ kind: "attribute", path, name: attribute }];
+		const intended = findIgnoringCase(attribute, known);
 		const closest = findClosestMatch(attribute, known);
 		outputs.push(
 			intended
@@ -189,7 +191,7 @@ function _checkAttributes(
 								<code>{attribute}</code> as <code>{intended}</code>
 							</>
 						),
-						anchors: [...anchors],
+						anchors,
 					}
 				: {
 						status: "warn",
@@ -204,7 +206,7 @@ function _checkAttributes(
 								)}
 							</>
 						),
-						anchors: [...anchors],
+						anchors,
 					},
 		);
 	}
@@ -213,20 +215,11 @@ function _checkAttributes(
 
 /** The known element of the same namespace closest to `name`, comparing names without their shared prefix */
 function _closestElementName(name: string): string | undefined {
-	const prefix = name.includes(":") ? name.slice(0, name.indexOf(":") + 1) : "";
+	const prefix = getPrefix(name);
+	const start = prefix === "" ? 0 : prefix.length + 1;
 	const localNames = Object.keys(ELEMENTS)
-		.filter((known) =>
-			prefix ? known.startsWith(prefix) : !known.includes(":"),
-		)
-		.map((known) => known.slice(prefix.length));
-	const closest = findClosestMatch(name.slice(prefix.length), localNames);
-	return closest && prefix + closest;
-}
-
-function _findIgnoringCase(
-	names: readonly string[],
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	return names.find((candidate) => candidate.toLowerCase() === lower);
+		.filter((known) => getPrefix(known) === prefix)
+		.map((known) => known.slice(start));
+	const closest = findClosestMatch(name.slice(start), localNames);
+	return closest && name.slice(0, start) + closest;
 }

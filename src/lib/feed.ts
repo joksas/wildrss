@@ -1,111 +1,100 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { XMLParser } from "fast-xml-parser";
 import * as z from "zod";
+import { decodeXML } from "@/lib/encoding";
 import { USER_AGENT, WEBSITE_URL } from "@/lib/site";
 
-/** XML */
-type _XML<K extends readonly string[], L extends readonly string[]> = {
-	[P in K[number]]: string | undefined;
+/** An XML element: its text, its attributes and its children keyed by tag name */
+export type XML = {
+	"@text": string | undefined;
+	"@attributes": [Record<string, string>] | undefined;
 } & {
-	[P in L[number]]: [Record<string, string>];
-} & {
-	[P in Exclude<Exclude<string, K[number]>, L[number]>]:
-		| _XML<K, L>[]
-		| undefined;
+	[tag in Exclude<string, "@text" | "@attributes">]: XML[] | undefined;
 };
-export type XML = _XML<["@text"], ["@attributes"]>;
 
-async function _fetchQueryFunction(url: string, signal: AbortSignal) {
-	const t1 = performance.now();
-	const {
-		content,
-		info: { headers },
-	} = await _fetchFeedServer({
-		data: url,
-		signal,
+export type FeedResponse = {
+	content: string;
+	headers: Record<string, string>;
+	timeMs: number;
+};
+
+const STALE_TIME_MS = 10_000;
+
+const PARSER = new XMLParser({
+	ignoreAttributes: false,
+	alwaysCreateTextNode: true,
+	attributesGroupName: "@attributes",
+	textNodeName: "@text",
+	parseTagValue: false,
+	attributeNamePrefix: "",
+	// Numeric character references such as &#8217; are decoded only with this option
+	htmlEntities: true,
+	isArray: () => true,
+});
+
+function feedQuery(url: string) {
+	return queryOptions({
+		staleTime: STALE_TIME_MS,
+		queryKey: ["feed", url],
+		queryFn: async ({ signal }): Promise<FeedResponse> => {
+			const start = performance.now();
+			const response = await downloadFeed({ data: url, signal });
+			return { ...response, timeMs: Math.ceil(performance.now() - start) };
+		},
+		retry: 1,
 	});
-	const t2 = performance.now();
-	const time_ms = Math.ceil(t2 - t1);
-	return { content, time_ms, headers };
 }
 
 /** Fetch RSS feed */
 export function fetchFeed(
 	client: QueryClient,
 	url: string,
-): Promise<{
-	content: string;
-	time_ms: number;
-	headers: Record<string, string>;
-}> {
-	return client.fetchQuery({
-		staleTime: 10_000,
-		queryKey: ["feed", url],
-		queryFn: ({ signal }) => _fetchQueryFunction(url, signal),
-		retry: 1,
-	});
+): Promise<FeedResponse> {
+	return client.fetchQuery(feedQuery(url));
 }
 
 /** Prefetch RSS feed */
-export async function prefetchFeed(
-	client: QueryClient,
-	url: string,
-): Promise<void> {
-	return await client.prefetchQuery({
-		staleTime: 10_000,
-		queryKey: ["feed", url],
-		queryFn: ({ signal }) => _fetchQueryFunction(url, signal),
-		retry: 1,
-	});
+export function prefetchFeed(client: QueryClient, url: string): Promise<void> {
+	return client.prefetchQuery(feedQuery(url));
 }
 
-/** Cancel feed queries */
-export async function cancelFeedQueries(client: QueryClient): Promise<void> {
-	return await client.cancelQueries({
-		queryKey: ["feed"],
-	});
+/** Cancel the download of a feed */
+export function cancelFeed(client: QueryClient, url: string): Promise<void> {
+	return client.cancelQueries({ queryKey: feedQuery(url).queryKey });
 }
 
 /** Parse RSS feed */
-export function parseFeed(xml_string: string): XML {
-	"use client";
-	const parser = new XMLParser({
-		ignoreAttributes: false,
-		alwaysCreateTextNode: true,
-		attributesGroupName: "@attributes",
-		textNodeName: "@text",
-		parseTagValue: false,
-		attributeNamePrefix: "",
-		isArray: () => true,
-	});
-	const xml = parser.parse(xml_string) as XML;
-	if ((xml.rss ?? [])?.length === 0) throw Error("Missing <rss> tag");
+export function parseFeed(content: string): XML {
+	const xml = PARSER.parse(content) as XML;
+	if (!xml.rss?.length) throw Error("Missing <rss> tag");
 	return xml;
 }
 
-async function _fetchFeed({
-	data: url,
-	signal,
-}: {
-	data: string;
-	signal?: AbortSignal;
-}): Promise<{ content: string; info: { headers: Record<string, string> } }> {
-	const res = await fetch(url, {
-		signal,
-		headers: { Origin: WEBSITE_URL, "User-Agent": USER_AGENT },
-	});
-	if (res.status !== 200) throw Error(`Status ${res.status}`);
-	const content = await res.text();
-	const headers: Record<string, string> = {};
-	for (const [key, val] of res.headers.entries()) {
-		headers[key] = val;
-	}
-	return { content, info: { headers } };
+/** Read the first title of a feed without parsing the rest of it */
+export function extractTitle(content: string): string | undefined {
+	const title = /<title[\s>][\s\S]*?<\/title>/.exec(content)?.[0];
+	if (!title) return undefined;
+	const xml = PARSER.parse(title) as XML;
+	return xml.title?.at(0)?.["@text"]?.trim() || undefined;
 }
-const _fetchFeedServer = createServerFn()
+
+const downloadFeed = createServerFn()
 	.validator(z.string())
-	.handler(async ({ data }) => {
-		"use server";
-		return _fetchFeed({ data });
-	});
+	.handler(
+		async ({
+			data: url,
+		}): Promise<Pick<FeedResponse, "content" | "headers">> => {
+			const response = await fetch(url, {
+				headers: { Origin: WEBSITE_URL, "User-Agent": USER_AGENT },
+			});
+			if (response.status !== 200) throw Error(`Status ${response.status}`);
+			return {
+				content: decodeXML(
+					await response.arrayBuffer(),
+					response.headers.get("content-type"),
+				),
+				headers: Object.fromEntries(response.headers),
+			};
+		},
+	);

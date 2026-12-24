@@ -1,6 +1,6 @@
 import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { type Dispatch, type SetStateAction, useRef, useState } from "react";
+import { useRef } from "react";
 import {
 	Button,
 	ComboBox,
@@ -10,54 +10,48 @@ import {
 	Popover,
 } from "react-aria-components";
 import { prefetchFeed } from "@/lib/feed";
-import { type FeedInfo, useRecentValidations } from "@/lib/recent";
+import type { FeedInfo } from "@/lib/recent";
 import { ProgressCircle } from "./ProgressCircle";
 
 /** Blur the focused element so the recent feeds popover closes */
 function blurActiveElement() {
-	(window.document.activeElement as HTMLElement | null)?.blur();
+	if (document.activeElement instanceof HTMLElement)
+		document.activeElement.blur();
 }
 
-/** Recent feeds whose URL or title contains the query, excluding an exact URL match */
-function filterFeedInfos(feedInfos: FeedInfo[], query: string): FeedInfo[] {
-	const queryLower = query.toLocaleLowerCase().trim();
-	return feedInfos.filter((item) => {
-		const itemURLLower = item.url.toLocaleLowerCase().trim();
-		const itemTitleLower = item.title?.toLocaleLowerCase().trim();
-		if (queryLower === itemURLLower) return false;
-		if (itemURLLower.includes(queryLower)) return true;
-		if (itemTitleLower?.includes(queryLower)) return true;
-		return false;
-	});
+/** Text of a recent feed that a query is matched against */
+function getSearchText({ url, title = "" }: FeedInfo): string {
+	return `${title} ${url}`;
+}
+
+/** Whether the search text contains the query; a complete URL has nothing left to suggest */
+function matchesQuery(searchText: string, query: string): boolean {
+	const text = searchText.toLowerCase();
+	const target = query.toLowerCase().trim();
+	return text.includes(target) && !text.endsWith(` ${target}`);
 }
 
 export function FeedSearchInput({
 	url,
 	setURL,
+	recentFeeds,
 	error,
 	loading,
 	onSubmit,
 }: {
 	url: string;
-	setURL: Dispatch<SetStateAction<string>>;
+	setURL: (url: string) => void;
+	recentFeeds: FeedInfo[];
 	error?: string;
 	loading?: boolean;
-	onSubmit: (targetURL?: string) => Promise<void>;
+	onSubmit: (targetURL?: string) => void;
 }) {
 	const client = useQueryClient();
-	const onHover = (prefetchURL: string) => prefetchFeed(client, prefetchURL);
-
-	// The full history shows on focus or button press; typing narrows it
-	const [filtering, setFiltering] = useState(false);
-	const allFeedInfos = useRecentValidations();
-	const feedInfos = filtering
-		? filterFeedInfos(allFeedInfos, url)
-		: allFeedInfos;
 	const trigger = useRef<HTMLDivElement>(null);
 
-	const submit = () => {
+	const submit = (targetURL?: string) => {
 		blurActiveElement();
-		onSubmit();
+		onSubmit(targetURL);
 	};
 
 	return (
@@ -65,15 +59,10 @@ export function FeedSearchInput({
 			allowsCustomValue
 			menuTrigger="focus"
 			inputValue={url}
-			onInputChange={(value) => {
-				setFiltering(true);
-				setURL(value);
-			}}
-			onOpenChange={(isOpen, menuTrigger) => {
-				if (isOpen) setFiltering(menuTrigger === "input");
-			}}
+			onInputChange={setURL}
+			defaultItems={recentFeeds}
+			defaultFilter={matchesQuery}
 			aria-label="Feed URL"
-			items={feedInfos}
 			autoFocus={url.length === 0}
 			className="group w-full max-w-xl"
 		>
@@ -91,14 +80,13 @@ export function FeedSearchInput({
 					className="text-ink placeholder:text-ink-muted/70 h-full min-w-0 grow bg-transparent px-3.5 text-base outline-none"
 					required
 					onKeyDown={(e) => {
-						if (e.key !== "Enter") return;
-						submit();
+						if (e.key === "Enter") submit();
 					}}
 				/>
 				{error && (
 					<span className="text-fail flex-none px-2 text-sm">{error}</span>
 				)}
-				{allFeedInfos.length > 0 && (
+				{recentFeeds.length > 0 && (
 					<Button
 						aria-label="Recent feeds"
 						className="text-ink-muted pointer-fine:data-hovered:bg-paper-deep pointer-fine:data-hovered:text-ink data-pressed:bg-paper-deep group-data-open:bg-paper-deep group-data-open:text-ink grid h-[calc(100%-0.5rem)] flex-none place-items-center px-2.5 transition-colors duration-150 ease-out outline-none focus-visible:outline-2 focus-visible:outline-offset-0"
@@ -107,7 +95,7 @@ export function FeedSearchInput({
 					</Button>
 				)}
 				<Button
-					onPress={submit}
+					onPress={() => submit()}
 					isPending={loading}
 					className="bg-ink text-paper pointer-fine:data-hovered:bg-ink/90 m-1 grid h-[calc(100%-0.5rem)] flex-none place-items-center px-4 text-sm font-medium transition-[transform,background-color] duration-150 ease-(--ease-out-strong) data-pressed:scale-[0.97]"
 				>
@@ -134,25 +122,22 @@ export function FeedSearchInput({
 				<div className="paper-surface border-ink text-ink flex max-h-[inherit] flex-col border-2 shadow-[0_12px_32px_-12px_#5a2e1280]">
 					<ListBox
 						aria-label="Recent feeds"
-						items={feedInfos}
 						className="flex min-h-0 flex-col overflow-y-auto overscroll-contain py-1.5"
 					>
-						{(info) => (
+						{(feed: FeedInfo) => (
 							<ListBoxItem
-								onHoverStart={() => onHover(info.url)}
-								id={info.url}
-								key={info.url}
+								onHoverStart={() => prefetchFeed(client, feed.url)}
+								id={feed.url}
 								onAction={() => {
-									setURL(info.url);
-									blurActiveElement();
-									onSubmit(info.url);
+									setURL(feed.url);
+									submit(feed.url);
 								}}
 								className="data-focused:bg-paper-deep data-hovered:bg-paper-deep data-pressed:bg-paper-deep flex cursor-pointer items-center gap-3 px-3.5 py-2 outline-none"
-								textValue={info.title ?? info.url}
+								textValue={getSearchText(feed)}
 							>
-								{info.image ? (
+								{feed.image ? (
 									<img
-										src={info.image}
+										src={feed.image}
 										alt=""
 										className="border-rule size-9 flex-none border object-cover object-center sepia-[0.6]"
 										loading="lazy"
@@ -162,10 +147,10 @@ export function FeedSearchInput({
 								)}
 								<span className="flex min-w-0 flex-col gap-0.5">
 									<span className="truncate text-sm leading-tight font-medium">
-										{info.title ?? info.url}
+										{feed.title ?? feed.url}
 									</span>
 									<span className="text-ink-muted truncate text-xs leading-tight">
-										{info.url}
+										{feed.url}
 									</span>
 								</span>
 							</ListBoxItem>

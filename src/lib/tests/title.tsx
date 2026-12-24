@@ -1,51 +1,43 @@
-import * as z from "zod";
-import { formatInteger } from "../number";
-import type { Test, TestArgs, TestOutput } from "./_index";
-import { checkTag, getParents, type ParentLevel } from "./_utils";
+import { formatInteger, pluralize } from "../number";
+import type { Test, TestArgs } from "./_index";
+import { ALL_LEVELS, getParents, type ParentLevel } from "./_parents";
+import { checkTag } from "./_tags";
+import { checkSchema, NONEMPTY } from "./_values";
 
-const TITLE = z.string().trim().nonempty();
+const COUNTED_LEVELS: ParentLevel[] = ["channel", "podcast:liveItem", "item"];
 
 export default {
 	key: "title",
 	group: "rss",
 	name: <code>&lt;title&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
-		const outputs: TestOutput[] = [];
-		const counts: Record<ParentLevel, number> = {
-			channel: 0,
-			"podcast:liveItem": 0,
-			item: 0,
-		};
-
-		for (const { level, tag, path } of getParents(xml, [
-			"channel",
-			"item",
-			"podcast:liveItem",
-		]))
-			outputs.push(
-				...checkTag(tag.title, "title", path, {
+		const counts = new Map<ParentLevel, number>();
+		const outputs = getParents(xml, ALL_LEVELS).flatMap(
+			({ level, tag, path }) =>
+				checkTag(tag.title, "title", path, {
 					limits: { min: 1, max: 1 },
 					text: ({ text }) => {
-						const error = TITLE.safeParse(text).error;
-						if (error) return [{ status: "error", message: error }];
-						counts[level]++;
-						return [];
+						const problems = checkSchema(NONEMPTY, text);
+						if (problems.length === 0)
+							counts.set(level, (counts.get(level) ?? 0) + 1);
+						return problems;
 					},
 				}),
-			);
+		);
 
-		for (const [level, count] of Object.entries(counts))
+		for (const level of COUNTED_LEVELS) {
+			const count = counts.get(level) ?? 0;
 			outputs.push({
 				status: "info",
 				message: (
 					<>
 						Found {formatInteger(count)} <code>{`<${level}>`}</code>{" "}
-						{count === 1 ? "title" : "titles"}
+						{pluralize(count, "title")}
 					</>
 				),
 				anchors: [],
 			});
-
+		}
 		return outputs;
 	},
 } satisfies Test;

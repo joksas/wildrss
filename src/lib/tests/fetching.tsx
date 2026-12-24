@@ -1,47 +1,28 @@
 import { formatInteger } from "../number";
 import type { Test, TestArgs } from "./_index";
 
-// Constants
-const TIME_MS_WARN = 1000;
-const TIME_MS_GOOD = 200;
+const SLOW_MS = 1000;
+const FAST_MS = 200;
 
 export default {
 	key: "fetching",
 	group: "basic",
 	name: "Downloading RSS feed",
-	test: async ({ fetching_info: { success, time_ms } }: TestArgs) => {
-		if (!success) {
-			return [
-				{
-					status: "error",
-					anchors: [],
-					message: "We were unable to download the feed",
-				},
-			];
-		}
-		if (time_ms > TIME_MS_WARN)
+	test: async ({ response: { timeMs } }: TestArgs) => {
+		const time = `${formatInteger(timeMs)}ms`;
+		if (timeMs > SLOW_MS)
 			return [
 				{
 					status: "warn",
+					message: `Download took ${time}; for optimal results aim to keep it under 500ms`,
 					anchors: [],
-					message: `Download took ${formatInteger(time_ms)}ms; for optimal results aim to keep it under 500ms`,
 				},
 			];
-
-		if (time_ms > TIME_MS_GOOD)
-			return [
-				{
-					status: "info",
-					anchors: [],
-					message: `Downloaded in ${formatInteger(time_ms)}ms`,
-				},
-			];
-
 		return [
 			{
 				status: "info",
+				message: `Downloaded in ${time}${timeMs > FAST_MS ? "" : " - that's fast!"}`,
 				anchors: [],
-				message: `Downloaded in ${formatInteger(time_ms)}ms - that's fast!`,
 			},
 		];
 	},

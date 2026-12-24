@@ -1,5 +1,6 @@
 import type { Test, TestArgs } from "./_index";
-import { checkAppleYes, checkTagAtLevels, isAppleYes } from "./_utils";
+import { checkTagAtLevels } from "./_tags";
+import { checkAppleYes, isAppleYes } from "./_values";
 
 export default {
 	key: "itunes:complete",

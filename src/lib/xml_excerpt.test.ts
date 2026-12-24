@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { XML } from "@/lib/feed";
+import { parseFeed, type XML } from "@/lib/feed";
 import type { Anchor, Path } from "@/lib/tests/_index";
 import { buildXmlExcerpt } from "@/lib/xml_excerpt";
 
@@ -202,6 +202,20 @@ describe("buildXmlExcerpt", () => {
 		expect(marked.startsWith("&lt;p>word word")).toBe(true);
 		expect(marked.endsWith("…")).toBe(true);
 		expect(marked).not.toContain("tail");
+	});
+
+	it("marks the opening tag for a text anchor on an element with mixed content", () => {
+		const feed = parseFeed(
+			"<rss><channel><description>Text <p>x</p></description></channel></rss>",
+		);
+		const path: Path = [
+			["rss", 0],
+			["channel", 0],
+			["description", 0],
+		];
+		expect(markedText([{ kind: "text", path }], feed)).toEqual([
+			"<description>",
+		]);
 	});
 
 	it("prints the nested elements of a target element", () => {

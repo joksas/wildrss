@@ -105,7 +105,7 @@ export function buildXmlExcerpt(
 		const children = _childElements(element);
 		const value = element["@text"]?.trim();
 		if (children.length > 0) {
-			line(depth, openingTag(tag, element, targets, ">"));
+			line(depth, openingTag(tag, element, _containerTargets(targets), ">"));
 			for (const [childTag, child] of children.slice(0, CHILD_LIMIT))
 				whole(childTag, child, depth + 1, []);
 			if (children.length > CHILD_LIMIT)
@@ -169,11 +169,7 @@ export function buildXmlExcerpt(
 		}
 
 		const showAttributes = node.tag !== "rss" || node.targets.length > 0;
-		// A container prints no text, so a text target marks its opening tag instead
-		const targets = node.targets.map(
-			(target): Target =>
-				target.kind === "text" ? { kind: "element" } : target,
-		);
+		const targets = _containerTargets(node.targets);
 		line(
 			depth,
 			showAttributes
@@ -210,6 +206,13 @@ function _target(anchor: Anchor): Target {
 		case "absentElement":
 			return { kind: anchor.kind, name: anchor.name };
 	}
+}
+
+/** Targets of an element with children, whose text is not printed, so a text target marks its opening tag instead */
+function _containerTargets(targets: Target[]): Target[] {
+	return targets.map((target) =>
+		target.kind === "text" ? { kind: "element" } : target,
+	);
 }
 
 /** Merge anchor paths into a tree keyed by tag and index, preserving first-seen order */

@@ -1,17 +1,21 @@
-import { findClosestMatch } from "../closest_match";
+import { findAlias, findClosestMatch } from "../closest_match";
 import type { XML } from "../feed";
-import { formatInteger } from "../number";
-import type { Path, Test, TestArgs, TestOutput } from "./_index";
+import { formatInteger, pluralize } from "../number";
+import type {
+	Path,
+	Test,
+	TestArgs,
+	TestOutput,
+	UnanchoredOutput,
+} from "./_index";
+import { ALL_LEVELS, countTags, getParents, type Parent } from "./_parents";
 import {
-	checkHypertextURL,
 	checkTag,
 	elementAnchors,
-	getParents,
 	lengthNote,
 	optionalTagAbsent,
-	type Parent,
-	type UnanchoredOutput,
-} from "./_utils";
+} from "./_tags";
+import { checkHypertextURL } from "./_values";
 
 const DEFAULT_ROLE = "host";
 const DEFAULT_GROUP = "cast";
@@ -100,28 +104,22 @@ export default {
 	group: "podcast",
 	name: <code>&lt;podcast:person&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
-		const outputs: TestOutput[] = [];
+		const count = countTags(xml, "podcast:person", ALL_LEVELS);
+		if (count === 0) return [optionalTagAbsent("podcast:person")];
 
-		const parents = getParents(xml, ["channel", "item", "podcast:liveItem"]);
-		let numPeople = 0;
-		for (const { tag, path } of parents) {
-			const people = tag["podcast:person"];
-			numPeople += people?.length ?? 0;
-			outputs.push(..._checkPeople(people, path));
-		}
-
-		if (numPeople === 0) return [optionalTagAbsent("podcast:person")];
-
-		outputs.push(..._checkHostsRestated(parents));
+		const parents = getParents(xml, ALL_LEVELS);
+		const outputs = [
+			...parents.flatMap(({ tag, path }) =>
+				_checkPeople(tag["podcast:person"], path),
+			),
+			..._checkHostsRestated(parents),
+		];
 		outputs.push({
 			status: "info",
 			message: (
 				<>
-					Found {formatInteger(numPeople)}{" "}
-					<code>
-						{"<"}podcast:person{">"}
-					</code>{" "}
-					{numPeople === 1 ? "tag" : "tags"}
+					Found {formatInteger(count)} <code>&lt;podcast:person&gt;</code>{" "}
+					{pluralize(count, "tag")}
 				</>
 			),
 			anchors: [],
@@ -205,7 +203,7 @@ function _checkRole(
 
 	if (groupsWithRole.length === 0) {
 		const closest =
-			ROLE_ALIASES[role] ??
+			findAlias(role, ROLE_ALIASES) ??
 			findClosestMatch(role, Object.values(TAXONOMY).flat());
 		return [
 			{

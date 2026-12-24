@@ -66,8 +66,8 @@ async function collectAnchors(
 	const xml = parseFeed(feed);
 	const args: TestArgs = {
 		xml,
-		feed_url: "https://a.test/feed.xml",
-		fetching_info: { success: true, time_ms: 100, headers: {} },
+		feedURL: "https://a.test/feed.xml",
+		response: { timeMs: 100, headers: {} },
 	};
 	const results = await Promise.all(
 		TESTS.map(async (test) => {
@@ -106,8 +106,8 @@ describe("test suite", () => {
 		const test = TESTS.find(({ key }) => key === "itunes:new-feed-url");
 		const outputs = await test?.test({
 			xml: parseFeed(FEED),
-			feed_url: "https://a.test/feed.xml",
-			fetching_info: { success: true, time_ms: 100, headers: {} },
+			feedURL: "https://a.test/feed.xml",
+			response: { timeMs: 100, headers: {} },
 		});
 		expect(outputs?.map(({ status }) => status)).toEqual(["warn"]);
 	});

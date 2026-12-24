@@ -1,5 +1,6 @@
 import type { Test, TestArgs } from "./_index";
-import { checkSchema, checkTagAtLevels, NONEMPTY } from "./_utils";
+import { checkTagAtLevels } from "./_tags";
+import { checkSchema, NONEMPTY } from "./_values";
 
 export default {
 	key: "itunes:applepodcastsverify",

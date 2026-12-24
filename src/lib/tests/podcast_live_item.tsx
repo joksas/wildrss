@@ -1,20 +1,12 @@
 import * as z from "zod";
-import type { XML } from "../feed";
-import { formatInteger } from "../number";
-import type { Test, TestArgs } from "./_index";
-import {
-	CHANNEL_PATH,
-	checkTag,
-	getParents,
-	type UnanchoredOutput,
-} from "./_utils";
+import { ISO_DATETIME } from "../iso8601";
+import { formatInteger, pluralize } from "../number";
+import type { Test, TestArgs, UnanchoredOutput } from "./_index";
+import { CHANNEL_PATH, getChannel, getParents } from "./_parents";
+import { type Attributes, checkTag } from "./_tags";
 
 const LIVE_STATUSES = ["pending", "live", "ended"] as const;
 const STALE_MS = 24 * 3600 * 1000;
-const DATETIME_SCHEMA = z
-	.string()
-	.transform(_extendOffset)
-	.pipe(z.iso.datetime({ offset: true }));
 
 export default {
 	key: "podcast:liveItem",
@@ -23,7 +15,7 @@ export default {
 	test: async ({ xml }: TestArgs) => {
 		const liveItems = getParents(xml, ["podcast:liveItem"]);
 		const outputs = checkTag(
-			xml.rss?.at(0)?.channel?.at(0)?.["podcast:liveItem"],
+			getChannel(xml)?.["podcast:liveItem"],
 			"podcast:liveItem",
 			CHANNEL_PATH,
 			{
@@ -45,13 +37,13 @@ export default {
 					{
 						name: "start",
 						requirement: "required",
-						schema: DATETIME_SCHEMA,
+						schema: ISO_DATETIME,
 						validator: ({ attributes }) => _checkPendingStart(attributes),
 					},
 					{
 						name: "end",
 						requirement: "optional",
-						schema: DATETIME_SCHEMA,
+						schema: ISO_DATETIME,
 						validator: ({ attributes }) => _checkEnd(attributes),
 					},
 				],
@@ -66,7 +58,7 @@ export default {
 				}),
 			);
 
-			const timing = _checkStatusTiming(tag);
+			const timing = _checkStatusTiming(tag["@attributes"]?.[0] ?? {});
 			if (timing) {
 				const { note, ...rest } = timing;
 				outputs.push({
@@ -86,8 +78,7 @@ export default {
 					<>
 						Found {formatInteger(paths.length)}{" "}
 						<code>&lt;podcast:liveItem&gt;</code>{" "}
-						{paths.length === 1 ? "tag" : "tags"} with status{" "}
-						<code>{status}</code>
+						{pluralize(paths.length, "tag")} with status <code>{status}</code>
 					</>
 				),
 				anchors: paths.map((path) => ({
@@ -101,8 +92,6 @@ export default {
 		return outputs;
 	},
 } satisfies Test;
-
-type Attributes = Record<string, string | undefined>;
 
 function _checkPendingStart(attributes: Attributes): UnanchoredOutput[] {
 	const start = _parseDate(attributes.start);
@@ -126,8 +115,9 @@ function _checkEnd(attributes: Attributes): UnanchoredOutput[] {
 }
 
 /** Check that a live item's status agrees with its scheduled start and end times */
-function _checkStatusTiming(liveItem: XML): UnanchoredOutput | undefined {
-	const attributes = liveItem["@attributes"]?.[0] ?? {};
+function _checkStatusTiming(
+	attributes: Attributes,
+): UnanchoredOutput | undefined {
 	const start = _parseDate(attributes.start);
 	const end = _parseDate(attributes.end);
 	const now = Date.now();
@@ -159,15 +149,8 @@ function _checkStatusTiming(liveItem: XML): UnanchoredOutput | undefined {
 	return undefined;
 }
 
-/** Rewrite a basic UTC offset such as +0500 to the extended form +05:00 */
-function _extendOffset(value: string): string {
-	const offset = value.match(/[+-]\d{4}$/)?.[0];
-	if (!offset) return value;
-	return `${value.slice(0, -offset.length)}${offset.slice(0, 3)}:${offset.slice(3)}`;
-}
-
 function _parseDate(value: string | undefined): Date | undefined {
-	const parsed = DATETIME_SCHEMA.safeParse(value);
+	const parsed = ISO_DATETIME.safeParse(value);
 	return parsed.success ? new Date(parsed.data) : undefined;
 }
 

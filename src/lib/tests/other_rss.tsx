@@ -1,18 +1,23 @@
 import * as z from "zod";
 import type { XML } from "../feed";
 import { WebURL } from "../url";
-import type { ElementName } from "./_elements";
-import type { Path, Test, TestArgs, TestOutput } from "./_index";
+import { type ElementName, getPlacement } from "./_elements";
+import type {
+	Path,
+	Test,
+	TestArgs,
+	TestOutput,
+	UnanchoredOutput,
+} from "./_index";
 import {
+	ALL_LEVELS,
 	CHANNEL_PATH,
-	checkSchema,
-	checkTag,
+	getChannel,
 	getParents,
 	ITEM_LEVELS,
-	NATURAL_NUMBER,
-	NONEMPTY,
-	type UnanchoredOutput,
-} from "./_utils";
+} from "./_parents";
+import { checkTag } from "./_tags";
+import { checkSchema, NATURAL_NUMBER, NONEMPTY } from "./_values";
 
 const DAYS = [
 	"Monday",
@@ -55,14 +60,17 @@ const CHANNEL_VALUES: [ElementName, TextCheck][] = [
 ];
 
 /** Optional item tags that hold a single value */
-const ITEM_VALUES: [ElementName, TextCheck][] = [["comments", webURL]];
+const ITEM_VALUES: [ElementName, TextCheck][] = [
+	["author", nonempty],
+	["comments", webURL],
+];
 
 export default {
 	key: "other-rss",
 	group: "rss",
 	name: "Other RSS tags",
 	test: async ({ xml }: TestArgs) => {
-		const channel = xml.rss?.at(0)?.channel?.at(0);
+		const channel = getChannel(xml);
 		if (!channel) return [];
 		const outputs: TestOutput[] = [];
 
@@ -194,20 +202,10 @@ function _checkSkipped(channel: XML): TestOutput[] {
 
 /** Whether the feed uses any tag this test checks */
 function _usesAny(xml: XML): boolean {
-	const channel = xml.rss?.at(0)?.channel?.at(0);
-	const channelTags = [
-		...CHANNEL_VALUES.map(([name]) => name),
-		"category",
-		"cloud",
-		"textInput",
-		"skipHours",
-		"skipDays",
-	];
-	const itemTags = [...ITEM_VALUES.map(([name]) => name), "category", "source"];
-	return (
-		channelTags.some((name) => channel?.[name]?.length) ||
-		getParents(xml, ITEM_LEVELS).some(({ tag }) =>
-			itemTags.some((name) => tag[name]?.length),
-		)
+	return getParents(xml, ALL_LEVELS).some(({ level, tag }) =>
+		Object.keys(tag).some((name) => {
+			const placement = getPlacement(name, level);
+			return placement.kind === "allowed" && placement.owner === "other-rss";
+		}),
 	);
 }

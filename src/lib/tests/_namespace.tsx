@@ -1,5 +1,6 @@
 import type { XML } from "../feed";
 import type { Anchor, Path, TestOutput } from "./_index";
+import { CHANNEL_PATH } from "./_parents";
 
 export type NamespaceSpecification = {
 	label: string;
@@ -20,19 +21,22 @@ export function checkNamespace(
 	const rss = xml.rss?.at(0);
 	const channel = rss?.channel?.at(0);
 	const rssPath: Path = [["rss", 0]];
-	const declarations: Record<string, { uri: string; path: Path }> = {};
+	const declarations = new Map<string, { uri: string; path: Path }>();
 	const declarationSources: [XML | undefined, Path][] = [
-		[channel, [...rssPath, ["channel", 0]]],
 		[rss, rssPath],
+		[channel, CHANNEL_PATH],
 	];
 	for (const [tag, path] of declarationSources) {
 		for (const [key, uri] of Object.entries(tag?.["@attributes"]?.[0] ?? {})) {
-			if (key.startsWith("xmlns:") && uri !== undefined)
-				declarations[key.slice("xmlns:".length)] = { uri: uri.trim(), path };
+			if (key.startsWith("xmlns:"))
+				declarations.set(key.slice("xmlns:".length), {
+					uri: uri.trim(),
+					path,
+				});
 		}
 	}
 
-	const declared = declarations[prefix];
+	const declared = declarations.get(prefix);
 	const absentAnchor: Anchor = {
 		kind: "absentAttribute",
 		path: rssPath,
@@ -41,7 +45,7 @@ export function checkNamespace(
 	const usesPrefix = rss !== undefined && _usesPrefix(rss, `${prefix}:`);
 
 	// Alternate prefixes
-	for (const [otherPrefix, { uri, path }] of Object.entries(declarations)) {
+	for (const [otherPrefix, { uri, path }] of declarations) {
 		if (otherPrefix === prefix || !knownURIs.includes(uri)) continue;
 		outputs.push({
 			status: "warn",

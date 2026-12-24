@@ -1,11 +1,7 @@
-import * as z from "zod";
 import type { Test, TestArgs } from "./_index";
-import { checkSchema, checkTagAtLevels, ITEM_LEVELS } from "./_utils";
-
-const SEASON = z
-	.string()
-	.trim()
-	.regex(/^-?\d+$/, "Expected a whole season number");
+import { ITEM_LEVELS } from "./_parents";
+import { checkTagAtLevels } from "./_tags";
+import { checkSchema, WHOLE_SEASON_NUMBER } from "./_values";
 
 export default {
 	key: "podcast:season",
@@ -20,6 +16,6 @@ export default {
 					requirement: "optional",
 				},
 			],
-			text: ({ text }) => checkSchema(SEASON, text),
+			text: ({ text }) => checkSchema(WHOLE_SEASON_NUMBER, text),
 		}),
 } satisfies Test;

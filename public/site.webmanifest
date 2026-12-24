@@ -1,6 +1,6 @@
 {
-  "name": "Wild Wild RSS",
-  "short_name": "WWRSS",
+  "name": "Wild RSS",
+  "short_name": "Wild RSS",
   "icons": [
     {
       "src": "/web-app-manifest-192x192.png",

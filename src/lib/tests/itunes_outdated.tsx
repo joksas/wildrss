@@ -1,6 +1,6 @@
 import type { ElementName } from "./_elements";
 import type { Anchor, Test, TestArgs, TestOutput } from "./_index";
-import { getParents, ITEM_LEVELS } from "./_utils";
+import { ALL_LEVELS, getParents } from "./_parents";
 
 /** Tags of Apple's 2015 guide that its current guide no longer lists */
 const OUTDATED: ElementName[] = [
@@ -16,7 +16,7 @@ export default {
 	group: "itunes",
 	name: "Outdated tags",
 	test: async ({ xml }: TestArgs) => {
-		const parents = getParents(xml, ["channel", ...ITEM_LEVELS]);
+		const parents = getParents(xml, ALL_LEVELS);
 		return OUTDATED.flatMap((name): TestOutput[] => {
 			const anchors: Anchor[] = parents.flatMap(({ tag, path }) =>
 				(tag[name] ?? []).map((_, i) => ({

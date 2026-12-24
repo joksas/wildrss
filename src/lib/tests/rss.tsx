@@ -1,6 +1,7 @@
 import * as z from "zod";
 import type { Path, Test, TestArgs, TestOutput } from "./_index";
-import { CHANNEL_PATH, checkTag } from "./_utils";
+import { CHANNEL_PATH, getChannel } from "./_parents";
+import { checkTag } from "./_tags";
 
 const ROOT: Path = [];
 
@@ -23,7 +24,7 @@ export default {
 			children: [{ name: "channel", min: 1, max: 1 }],
 		});
 
-		const channel = xml.rss?.at(0)?.channel?.at(0);
+		const channel = getChannel(xml);
 		if (channel && (channel.item?.length ?? 0) === 0)
 			outputs.push({
 				status: "error",

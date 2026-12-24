@@ -1,14 +1,14 @@
-import * as z from "zod";
 import { WebURL } from "../url";
 import type { Test, TestArgs } from "./_index";
+import { checkTagAtLevels } from "./_tags";
 import {
 	checkMimeType,
 	checkRFC2822,
 	checkSchema,
-	checkTagAtLevels,
 	NATURAL_NUMBER,
 	NONEMPTY,
-} from "./_utils";
+	WHOLE_SEASON_NUMBER,
+} from "./_values";
 
 export default {
 	key: "podcast:trailer",
@@ -21,10 +21,7 @@ export default {
 				{
 					name: "pubdate",
 					requirement: "required",
-					validator: ({ attributes }) =>
-						attributes.pubdate === undefined
-							? []
-							: checkRFC2822(attributes.pubdate),
+					validator: ({ attributes }) => checkRFC2822(attributes.pubdate),
 				},
 				{ name: "length", requirement: "optional", schema: NATURAL_NUMBER },
 				{
@@ -35,12 +32,9 @@ export default {
 				{
 					name: "season",
 					requirement: "optional",
-					schema: z
-						.string()
-						.trim()
-						.regex(/^-?\d+$/, "Expected a whole season number"),
+					schema: WHOLE_SEASON_NUMBER,
 				},
 			],
-			text: ({ text }) => [...checkSchema(NONEMPTY, text)],
+			text: ({ text }) => checkSchema(NONEMPTY, text),
 		}),
 } satisfies Test;

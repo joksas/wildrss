@@ -1,7 +1,8 @@
 import { parseDuration } from "../duration";
-import { formatInteger } from "../number";
-import type { Test, TestArgs, TestOutput } from "./_index";
-import { checkTag, getParents, type UnanchoredOutput } from "./_utils";
+import { formatInteger, pluralize } from "../number";
+import type { Test, TestArgs, TestOutput, UnanchoredOutput } from "./_index";
+import { getParents } from "./_parents";
+import { checkTag } from "./_tags";
 
 const SEXAGESIMAL_LIMIT = 60;
 
@@ -73,7 +74,7 @@ export default {
 			message: (
 				<>
 					Found {formatInteger(numDurations)} of {formatInteger(items.length)}{" "}
-					<code>&lt;item&gt;</code> {items.length === 1 ? "tag" : "tags"} with a
+					<code>&lt;item&gt;</code> {pluralize(items.length, "tag")} with a
 					duration
 				</>
 			),

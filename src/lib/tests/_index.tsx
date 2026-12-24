@@ -1,10 +1,15 @@
 import type { ReactNode } from "react";
-import { match } from "ts-pattern";
-import type * as z from "zod";
-import type { XML } from "../feed";
+import type { FeedResponse, XML } from "../feed";
 
 export const TEST_GROUPS = ["basic", "rss", "itunes", "podcast"] as const;
 export type TestGroup = (typeof TEST_GROUPS)[number];
+
+export const TEST_GROUP_NAMES: Record<TestGroup, string> = {
+	basic: "Basic tests",
+	rss: "RSS namespace tests",
+	itunes: "Apple Podcasts namespace tests",
+	podcast: "Podcast namespace tests",
+};
 
 /** Identifier of every test in the suite */
 export type TestKey =
@@ -24,7 +29,7 @@ export type TestKey =
 	| "itunes:namespace"
 	| "itunes:image"
 	| "itunes:category"
-	| "explicit"
+	| "itunes:explicit"
 	| "itunes:author"
 	| "itunes:owner"
 	| "itunes:title"
@@ -77,12 +82,8 @@ export type Test = {
 /** Test arguments */
 export type TestArgs = {
 	xml: XML;
-	feed_url: string;
-	fetching_info: {
-		success: boolean;
-		time_ms: number;
-		headers: Record<string, string>;
-	};
+	feedURL: string;
+	response: Pick<FeedResponse, "headers" | "timeMs">;
 };
 
 /** Position of an element as tag name and index pairs from the root */
@@ -102,9 +103,12 @@ export type OutputStatus = "error" | "warn" | "info" | "absent";
 /** A statement about the feed with every place it applies, or no anchors when it covers the whole feed */
 export type TestOutput = {
 	status: OutputStatus;
-	message: ReactNode | z.ZodError;
+	message: ReactNode;
 	anchors: Anchor[];
 };
+
+/** An output before the caller anchors it to a place in the feed */
+export type UnanchoredOutput = Omit<TestOutput, "anchors"> & { note?: string };
 
 /** Sort priority */
 const STATUS_PRIORITY: Record<OutputStatus, number> = {
@@ -131,13 +135,4 @@ export function getTestVerdict(outputs: TestOutput[]): TestVerdict {
 	if (outputs.some((output) => output.status === "absent"))
 		return "passed-optional";
 	return "passed";
-}
-
-export function getTestGroupName(group: TestGroup): string {
-	return match(group)
-		.with("basic", () => "Basic tests")
-		.with("rss", () => "RSS namespace tests")
-		.with("itunes", () => "Apple Podcasts namespace tests")
-		.with("podcast", () => "Podcast namespace tests")
-		.exhaustive();
 }

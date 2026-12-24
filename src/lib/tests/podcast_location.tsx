@@ -1,13 +1,10 @@
 import * as z from "zod";
+import { findAlias } from "../closest_match";
 import { COUNTRY_CODE_ALIASES, COUNTRY_CODES } from "../countries";
-import type { Test, TestArgs } from "./_index";
-import {
-	checkSchema,
-	checkTagAtLevels,
-	ITEM_LEVELS,
-	NONEMPTY,
-	type UnanchoredOutput,
-} from "./_utils";
+import type { Test, TestArgs, UnanchoredOutput } from "./_index";
+import { ALL_LEVELS } from "./_parents";
+import { checkTagAtLevels } from "./_tags";
+import { checkSchema, NONEMPTY } from "./_values";
 
 /** A geo URI of RFC 5870 such as geo:30.2672,97.7431 */
 const GEO_URI =
@@ -27,7 +24,7 @@ export default {
 	group: "podcast",
 	name: <code>&lt;podcast:location&gt;</code>,
 	test: async ({ xml }: TestArgs) =>
-		checkTagAtLevels(xml, "podcast:location", ["channel", ...ITEM_LEVELS], {
+		checkTagAtLevels(xml, "podcast:location", ALL_LEVELS, {
 			attributes: [
 				{
 					name: "rel",
@@ -46,7 +43,7 @@ export default {
 					validator: ({ attributes }) => _checkCountry(attributes.country),
 				},
 			],
-			text: ({ text }) => [...checkSchema(NONEMPTY, text)],
+			text: ({ text }) => checkSchema(NONEMPTY, text),
 		}),
 } satisfies Test;
 
@@ -74,7 +71,7 @@ function _checkCountry(value: string | undefined): UnanchoredOutput[] {
 	if (value === undefined) return [];
 	const code = value.trim();
 	if (COUNTRY_CODES.has(code.toUpperCase())) return [];
-	const intended = COUNTRY_CODE_ALIASES[code.toUpperCase()];
+	const intended = findAlias(code, COUNTRY_CODE_ALIASES);
 	return [
 		{
 			status: "error",

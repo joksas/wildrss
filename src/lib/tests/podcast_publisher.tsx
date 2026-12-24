@@ -1,13 +1,14 @@
 import type { Path, Test, TestArgs, TestOutput } from "./_index";
+import { CHANNEL_PATH, getChannel } from "./_parents";
 import { checkRemoteItems } from "./_remote_item";
-import { CHANNEL_PATH, checkTag, optionalTagAbsent } from "./_utils";
+import { checkTag, optionalTagAbsent } from "./_tags";
 
 export default {
 	key: "podcast:publisher",
 	group: "podcast",
 	name: <code>&lt;podcast:publisher&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
-		const publishers = xml.rss?.at(0)?.channel?.at(0)?.["podcast:publisher"];
+		const publishers = getChannel(xml)?.["podcast:publisher"];
 		if (!publishers?.length) return [optionalTagAbsent("podcast:publisher")];
 		const outputs: TestOutput[] = checkTag(
 			publishers,

@@ -1,49 +1,36 @@
-import * as z from "zod";
 import { formatInteger } from "../number";
-import type { Test, TestArgs, TestOutput } from "./_index";
-import {
-	checkOption,
-	checkTag,
-	getParents,
-	ITEM_LEVELS,
-	type UnanchoredOutput,
-} from "./_utils";
-
-const TRUE_FALSE = z.stringbool({ truthy: ["true"], falsy: ["false"] });
-const YES_NO = z.stringbool({ truthy: ["yes"], falsy: ["no"] });
+import type { Test, TestArgs, TestOutput, UnanchoredOutput } from "./_index";
+import { ALL_LEVELS, getParents } from "./_parents";
+import { checkTag } from "./_tags";
+import { checkOption } from "./_values";
 
 export default {
-	key: "explicit",
+	key: "itunes:explicit",
 	group: "itunes",
 	name: <code>&lt;itunes:explicit&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
-		const outputs: TestOutput[] = [];
 		let explicitEpisodes = 0;
-		for (const { level, tag, path } of getParents(xml, [
-			"channel",
-			...ITEM_LEVELS,
-		]))
-			outputs.push(
-				...checkTag(tag["itunes:explicit"], "itunes:explicit", path, {
-					limits: { min: level === "channel" ? 1 : 0, max: 1 },
+		const outputs = getParents(xml, ALL_LEVELS).flatMap(
+			({ level, tag, path }): TestOutput[] => {
+				const isChannel = level === "channel";
+				return checkTag(tag["itunes:explicit"], "itunes:explicit", path, {
+					limits: { min: isChannel ? 1 : 0, max: 1 },
 					text: ({ text }) => {
-						const explicit = TRUE_FALSE.safeParse(text?.trim()).data;
-						if (level !== "channel") {
-							if (explicit) explicitEpisodes++;
-							return _checkValue(text);
-						}
-						if (explicit === undefined) return _checkValue(text);
+						const value = text?.trim() ?? "";
+						const isExplicit = value.toLowerCase() === "true";
+						if (!isChannel && isExplicit) explicitEpisodes++;
+						const problems = _checkValue(value);
+						if (!isChannel || problems.length > 0) return problems;
 						return [
 							{
 								status: "info",
-								message: explicit
-									? "Feed is marked as containing explicit content"
-									: "Feed is marked as not containing explicit content",
+								message: `Feed is marked as ${isExplicit ? "" : "not "}containing explicit content`,
 							},
 						];
 					},
-				}),
-			);
+				});
+			},
+		);
 
 		if (explicitEpisodes > 0)
 			outputs.push({
@@ -55,10 +42,8 @@ export default {
 	},
 } satisfies Test;
 
-function _checkValue(text: string | undefined): UnanchoredOutput[] {
-	const value = text?.trim();
-	if (TRUE_FALSE.safeParse(value).success) return [];
-	if (YES_NO.safeParse(value).success)
+function _checkValue(value: string): UnanchoredOutput[] {
+	if (["yes", "no"].includes(value.toLowerCase()))
 		return [
 			{
 				status: "warn",
@@ -70,7 +55,8 @@ function _checkValue(text: string | undefined): UnanchoredOutput[] {
 				),
 			},
 		];
-	return checkOption(value ?? "", ["true", "false"], {
+	return checkOption(value, ["true", "false"], {
+		ignoreCase: true,
 		aliases: { explicit: "true", clean: "false" },
 	});
 }

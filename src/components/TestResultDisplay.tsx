@@ -5,17 +5,16 @@ import {
 	DisclosurePanel,
 	Heading,
 } from "react-aria-components";
-import * as z from "zod";
 import type { XML } from "@/lib/feed";
-import { formatInteger } from "@/lib/number";
+import { formatInteger, pluralize } from "@/lib/number";
 import {
+	getTestVerdict,
 	sortTestOutputs,
 	type Test,
 	type TestOutput,
 } from "@/lib/tests/_index";
-import { TestOutputIcon } from "./TestOutputIcon";
-import { TestResultIcon } from "./TestResultIcon";
-import { XmlPathPreview } from "./XMLPathPreview";
+import { StatusIcon } from "./StatusIcon";
+import { XmlPathPreview } from "./XmlPathPreview";
 
 /** Progress of one test within a validation */
 export type TestProgress =
@@ -51,8 +50,8 @@ export function TestResultDisplay({
 					slot={expandable ? "trigger" : undefined}
 					className={`focus-visible:bg-paper-deep -mx-2 flex h-12 w-[calc(100%+1rem)] items-center gap-3 px-2 text-left outline-none ${expandable ? "cursor-pointer" : "cursor-default"}`}
 				>
-					<TestResultIcon
-						outputs={outputs}
+					<StatusIcon
+						status={outputs ? getTestVerdict(outputs) : "pending"}
 						size={20}
 						className={running ? "animate-spin" : undefined}
 					/>
@@ -62,9 +61,7 @@ export function TestResultDisplay({
 					{problems > 0 && (
 						<span className="text-ink-muted flex-none text-sm tabular-nums">
 							{formatInteger(problems)}
-							<span className="sr-only">
-								{problems === 1 ? " problem" : " problems"}
-							</span>
+							<span className="sr-only"> {pluralize(problems, "problem")}</span>
 						</span>
 					)}
 					<CaretDownIcon
@@ -84,15 +81,13 @@ export function TestResultDisplay({
 							className="flex flex-col gap-2"
 						>
 							<div className="flex items-start gap-2">
-								<TestOutputIcon
+								<StatusIcon
 									status={output.status}
 									size={16}
 									className="mt-[3px]"
 								/>
 								<span className="prose-message leading-snug">
-									{output.message instanceof z.ZodError
-										? z.prettifyError(output.message).replace("✖ ", "")
-										: output.message}
+									{output.message}
 								</span>
 							</div>
 							{xml && output.anchors.length > 0 && (

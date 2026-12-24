@@ -1,5 +1,7 @@
 import type { Test, TestArgs, TestOutput } from "./_index";
-import { CHANNEL_PATH, checkOption, checkTag, getParents } from "./_utils";
+import { CHANNEL_PATH, getChannel, getParents } from "./_parents";
+import { checkTag } from "./_tags";
+import { checkOption } from "./_values";
 
 const TYPES = ["episodic", "serial"];
 
@@ -8,7 +10,7 @@ export default {
 	group: "itunes",
 	name: <code>&lt;itunes:type&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
-		const types = xml.rss?.at(0)?.channel?.at(0)?.["itunes:type"];
+		const types = getChannel(xml)?.["itunes:type"];
 		const type = types?.at(0)?.["@text"]?.trim().toLowerCase();
 		const outputs = checkTag(types, "itunes:type", CHANNEL_PATH, {
 			limits: { min: 0, max: 1 },

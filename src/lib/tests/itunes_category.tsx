@@ -1,8 +1,19 @@
-import { findClosestMatch } from "../closest_match";
+import {
+	findAlias,
+	findClosestMatch,
+	findIgnoringCase,
+} from "../closest_match";
 import type { XML } from "../feed";
 import { formatInteger } from "../number";
-import type { Path, Test, TestArgs, TestOutput } from "./_index";
-import { CHANNEL_PATH, checkTag, type UnanchoredOutput } from "./_utils";
+import type {
+	Path,
+	Test,
+	TestArgs,
+	TestOutput,
+	UnanchoredOutput,
+} from "./_index";
+import { CHANNEL_PATH, getChannel } from "./_parents";
+import { checkTag } from "./_tags";
 
 // Constants
 const TAG = "itunes:category";
@@ -138,7 +149,7 @@ export default {
 		const outputs: TestOutput[] = [];
 		const accepted: string[] = [];
 
-		const categories = xml.rss?.at(0)?.channel?.at(0)?.[TAG];
+		const categories = getChannel(xml)?.[TAG];
 		outputs.push(
 			...checkTag(categories, TAG, CHANNEL_PATH, {
 				limits: { min: 1 },
@@ -205,11 +216,11 @@ export default {
 function _checkCategory(name: string | undefined): UnanchoredOutput[] {
 	if (name === undefined || _isCategory(name)) return [];
 
-	const differentCase = _findIgnoringCase(CATEGORY_NAMES, name);
+	const differentCase = findIgnoringCase(name, CATEGORY_NAMES);
 	if (differentCase) return [_wrongCase(name, differentCase)];
 
 	const parent = CATEGORY_NAMES.find((category) =>
-		_findIgnoringCase(CATEGORIES[category], name),
+		findIgnoringCase(name, CATEGORIES[category]),
 	);
 	if (parent)
 		return [
@@ -218,17 +229,13 @@ function _checkCategory(name: string | undefined): UnanchoredOutput[] {
 				message: (
 					<>
 						<code>{name}</code> is a subcategory of <code>{parent}</code> - nest
-						it inside{" "}
-						<code>
-							{"<"}
-							{TAG} text="{parent}"{">"}
-						</code>
+						it inside <code>{`<${TAG} text="${parent}">`}</code>
 					</>
 				),
 			},
 		];
 
-	const renamed = RENAMED_CATEGORIES[name.trim().toLowerCase()];
+	const renamed = findAlias(name, RENAMED_CATEGORIES);
 	if (renamed)
 		return [
 			{
@@ -251,11 +258,11 @@ function _checkSubcategory(
 ): UnanchoredOutput[] {
 	if (name === undefined || _isSubcategory(name, parent)) return [];
 
-	const differentCase = _findIgnoringCase(CATEGORIES[parent], name);
+	const differentCase = findIgnoringCase(name, CATEGORIES[parent]);
 	if (differentCase) return [_wrongCase(name, differentCase)];
 
 	const owner = CATEGORY_NAMES.find((category) =>
-		_findIgnoringCase(CATEGORIES[category], name),
+		findIgnoringCase(name, CATEGORIES[category]),
 	);
 	if (owner)
 		return [
@@ -270,22 +277,14 @@ function _checkSubcategory(
 			},
 		];
 
-	if (_findIgnoringCase(CATEGORY_NAMES, name))
+	if (findIgnoringCase(name, CATEGORY_NAMES))
 		return [
 			{
 				status: "error",
 				message: (
 					<>
 						<code>{name}</code> is a top-level category - list it as a separate{" "}
-						<code>
-							{"<"}
-							{TAG}
-							{">"}
-						</code>{" "}
-						in{" "}
-						<code>
-							{"<"}channel{">"}
-						</code>
+						<code>{`<${TAG}>`}</code> in <code>&lt;channel&gt;</code>
 					</>
 				),
 			},
@@ -334,14 +333,6 @@ function _isCategory(name: string | undefined): name is Category {
 
 function _isSubcategory(name: string, parent: Category): boolean {
 	return (CATEGORIES[parent] as readonly string[]).includes(name);
-}
-
-function _findIgnoringCase(
-	names: readonly string[],
-	name: string,
-): string | undefined {
-	const normalized = name.trim().toLowerCase();
-	return names.find((candidate) => candidate.toLowerCase() === normalized);
 }
 
 function _wrongCase(name: string, expected: string): UnanchoredOutput {

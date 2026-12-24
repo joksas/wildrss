@@ -1,5 +1,6 @@
 import type { XML } from "../feed";
-import type { Test, TestKey } from "./_index";
+import type { Test, TestArgs, TestKey, TestOutput } from "./_index";
+import { mergeRepeatedOutputs } from "./_merge";
 import { checkStructure, type StructureFindings } from "./_structure";
 import testCORS from "./cors";
 import testDescription from "./description";
@@ -79,7 +80,7 @@ const TESTS_BY_KEY = {
 	"itunes:namespace": testItunesNamespace,
 	"itunes:image": testItunesImage,
 	"itunes:category": testItunesCategory,
-	explicit: testItunesExplicit,
+	"itunes:explicit": testItunesExplicit,
 	"itunes:author": testItunesAuthor,
 	"itunes:owner": testItunesOwner,
 	"itunes:title": testItunesTitle,
@@ -149,3 +150,34 @@ export const TESTS: Test[] = Object.values(TESTS_BY_KEY).map((test) => ({
 		];
 	},
 }));
+
+/** Outputs of every test on one feed */
+export type TestResults = Record<TestKey, TestOutput[]>;
+
+/** Run every test on a feed; a test that throws reports an error instead of stopping the others */
+export async function runTests(args: TestArgs): Promise<TestResults> {
+	const entries = await Promise.all(
+		TESTS.map(async ({ key, test }) => [key, await _runTest(key, test, args)]),
+	);
+	return Object.fromEntries(entries);
+}
+
+async function _runTest(
+	key: TestKey,
+	test: Test["test"],
+	args: TestArgs,
+): Promise<TestOutput[]> {
+	try {
+		return mergeRepeatedOutputs(await test(args));
+	} catch (error) {
+		console.error(`Test ${key} failed`, error);
+		return [
+			{
+				status: "error",
+				message:
+					"This check failed to run on this feed - the feed may have an unexpected structure",
+				anchors: [],
+			},
+		];
+	}
+}

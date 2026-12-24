@@ -100,7 +100,7 @@ export const ELEMENTS = {
 		attributes: ["text"],
 	},
 	"itunes:explicit": {
-		parents: { channel: "explicit", item: "explicit" },
+		parents: { channel: "itunes:explicit", item: "itunes:explicit" },
 		attributes: [],
 	},
 	"itunes:author": {
@@ -366,7 +366,7 @@ export type AttributeName<E extends ElementName> =
 	(typeof ELEMENTS)[E]["attributes"][number];
 
 /** Test that reports unrecognized tags for each namespace prefix this registry covers; "" is RSS itself */
-export const NAMESPACE_OWNERS: Record<string, TestKey> = {
+const NAMESPACE_OWNERS: Record<string, TestKey> = {
 	"": "rss",
 	itunes: "itunes:namespace",
 	podcast: "podcast:namespace",
@@ -382,10 +382,10 @@ export type Placement =
 /** Classify an element by name under the given parent, naming the test that reports on it */
 export function getPlacement(name: string, parent: string): Placement {
 	const prefix = getPrefix(name);
-	const namespaceOwner = NAMESPACE_OWNERS[prefix];
-	if (namespaceOwner === undefined) return { kind: "foreign", prefix };
+	if (!Object.hasOwn(NAMESPACE_OWNERS, prefix))
+		return { kind: "foreign", prefix };
 	if (!isElementName(name))
-		return { kind: "unrecognized", owner: namespaceOwner };
+		return { kind: "unrecognized", owner: NAMESPACE_OWNERS[prefix] };
 
 	const specification: ElementSpecification = ELEMENTS[name];
 	const { parents } = specification;

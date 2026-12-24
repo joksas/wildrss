@@ -5,8 +5,8 @@ export const COUNTRY_CODES: ReadonlySet<string> = new Set(
 	),
 );
 
-/** Codes reserved for other uses, such as UK and EL in EU usage, mapped to the assigned code of the same country */
+/** Codes reserved for other uses, such as UK and EL in EU usage, in lower case, mapped to the assigned code */
 export const COUNTRY_CODE_ALIASES: Readonly<Record<string, string>> = {
-	UK: "GB",
-	EL: "GR",
+	uk: "GB",
+	el: "GR",
 };

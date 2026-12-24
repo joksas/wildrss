@@ -22,7 +22,6 @@
     "noUncheckedSideEffectImports": true,
     "paths": {
       "@/*": ["./src/*"],
-      "@tests/*": ["./src/lib/tests/*"],
     },
   },
 }

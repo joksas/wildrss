@@ -1,13 +1,13 @@
-import { findClosestMatch } from "../closest_match";
-import { WebURL } from "../url";
-import type { Test, TestArgs } from "./_index";
 import {
-	checkSchema,
-	checkTagAtLevels,
-	ITEM_LEVELS,
-	NONEMPTY,
-	type UnanchoredOutput,
-} from "./_utils";
+	findAlias,
+	findClosestMatch,
+	findIgnoringCase,
+} from "../closest_match";
+import { WebURL } from "../url";
+import type { Test, TestArgs, UnanchoredOutput } from "./_index";
+import { ALL_LEVELS } from "./_parents";
+import { checkTagAtLevels } from "./_tags";
+import { checkSchema, NONEMPTY } from "./_values";
 
 /** Identifiers of docs/examples/license/licenseslugs.txt */
 const KNOWN_LICENSES = [
@@ -26,7 +26,7 @@ export default {
 	group: "podcast",
 	name: <code>&lt;podcast:license&gt;</code>,
 	test: async ({ xml }: TestArgs) =>
-		checkTagAtLevels(xml, "podcast:license", ["channel", ...ITEM_LEVELS], {
+		checkTagAtLevels(xml, "podcast:license", ALL_LEVELS, {
 			max: 1,
 			attributes: [{ name: "url", requirement: "optional", schema: WebURL }],
 			text: ({ text, attributes }) => _checkLicense(text, attributes.url),
@@ -37,12 +37,13 @@ function _checkLicense(
 	text: string | undefined,
 	url: string | undefined,
 ): UnanchoredOutput[] {
-	const problems = [...checkSchema(NONEMPTY, text)];
+	const problems = checkSchema(NONEMPTY, text);
 	if (problems.length > 0 || url !== undefined) return problems;
-	if (KNOWN_LICENSES.includes(text?.trim().toLowerCase() ?? "")) return [];
+	const license = text ?? "";
+	if (findIgnoringCase(license, KNOWN_LICENSES)) return [];
 	const closest =
-		LICENSE_ALIASES[text?.trim().toLowerCase() ?? ""] ??
-		findClosestMatch(text ?? "", KNOWN_LICENSES);
+		findAlias(license, LICENSE_ALIASES) ??
+		findClosestMatch(license, KNOWN_LICENSES);
 	return [
 		{
 			status: "warn",

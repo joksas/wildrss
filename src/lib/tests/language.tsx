@@ -1,26 +1,17 @@
-import type { Test, TestArgs } from "./_index";
-import {
-	CHANNEL_PATH,
-	checkLanguageTag,
-	checkTag,
-	describeLanguage,
-	type UnanchoredOutput,
-} from "./_utils";
+import type { Test, TestArgs, UnanchoredOutput } from "./_index";
+import { checkLanguageTag, describeLanguage } from "./_language";
+import { CHANNEL_PATH, getChannel } from "./_parents";
+import { checkTag } from "./_tags";
 
 export default {
 	key: "language",
 	group: "rss",
 	name: <code>&lt;language&gt;</code>,
 	test: async ({ xml }: TestArgs) =>
-		checkTag(
-			xml.rss?.at(0)?.channel?.at(0)?.language,
-			"language",
-			CHANNEL_PATH,
-			{
-				limits: { min: 1, max: 1 },
-				text: ({ text }) => _checkLanguage(text ?? ""),
-			},
-		),
+		checkTag(getChannel(xml)?.language, "language", CHANNEL_PATH, {
+			limits: { min: 1, max: 1 },
+			text: ({ text }) => _checkLanguage(text ?? ""),
+		}),
 } satisfies Test;
 
 function _checkLanguage(value: string): UnanchoredOutput[] {

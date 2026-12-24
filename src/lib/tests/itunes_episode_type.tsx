@@ -1,9 +1,12 @@
-import { formatInteger } from "../number";
+import { formatInteger, pluralize } from "../number";
 import type { Test, TestArgs } from "./_index";
-import { checkOption, checkTagAtLevels, ITEM_LEVELS } from "./_utils";
+import { ITEM_LEVELS } from "./_parents";
+import { checkTagAtLevels } from "./_tags";
+import { checkOption } from "./_values";
 
 const TYPES = ["full", "trailer", "bonus"] as const;
 type EpisodeType = (typeof TYPES)[number];
+const PLURALS = { trailer: "trailers", bonus: "bonuses" };
 /** Words for Apple's episode types: a trailer is a short promotional piece, a bonus is extra content */
 const EPISODE_TYPE_ALIASES: Record<string, EpisodeType> = {
 	episode: "full",
@@ -45,7 +48,7 @@ export default {
 		if (special.length > 0)
 			outputs.push({
 				status: "info",
-				message: `Feed has ${special.map((type) => `${formatInteger(counts[type])} ${type}${counts[type] === 1 ? "" : "s"}`).join(" and ")}`,
+				message: `Feed has ${special.map((type) => `${formatInteger(counts[type])} ${pluralize(counts[type], type, PLURALS[type])}`).join(" and ")}`,
 				anchors: [],
 			});
 		return outputs;

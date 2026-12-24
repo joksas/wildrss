@@ -1,11 +1,9 @@
 import { findClosestMatch } from "../closest_match";
-import type { Path, Test, TestArgs } from "./_index";
-import {
-	CHANNEL_PATH,
-	checkTagAtLevels,
-	TRUE_FALSE,
-	type UnanchoredOutput,
-} from "./_utils";
+import { ISO_DATE_OR_DATETIME } from "../iso8601";
+import type { Path, Test, TestArgs, UnanchoredOutput } from "./_index";
+import { CHANNEL_PATH, getChannel } from "./_parents";
+import { checkTagAtLevels } from "./_tags";
+import { TRUE_FALSE } from "./_values";
 
 const FREQUENCIES = [
 	"SECONDLY",
@@ -16,9 +14,6 @@ const FREQUENCIES = [
 	"MONTHLY",
 	"YEARLY",
 ];
-/** An ISO 8601 date such as 2023-04-01, optionally followed by a time */
-const ISO_DATE =
-	/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 export default {
 	key: "podcast:updateFrequency",
@@ -36,7 +31,7 @@ export default {
 					{
 						name: "dtstart",
 						requirement: "optional",
-						validator: ({ attributes }) => _checkStart(attributes.dtstart),
+						schema: ISO_DATE_OR_DATETIME,
 					},
 					{
 						name: "rrule",
@@ -50,10 +45,7 @@ export default {
 			},
 		);
 
-		const tag = xml.rss
-			?.at(0)
-			?.channel?.at(0)
-			?.["podcast:updateFrequency"]?.at(0);
+		const tag = getChannel(xml)?.["podcast:updateFrequency"]?.at(0);
 		const { rrule, dtstart } = tag?.["@attributes"]?.[0] ?? {};
 		const parts = rrule ? _ruleParts(rrule) : new Map<string, string>();
 		const path: Path = [...CHANNEL_PATH, ["podcast:updateFrequency", 0]];
@@ -82,23 +74,6 @@ export default {
 		return outputs;
 	},
 } satisfies Test;
-
-function _checkStart(value: string | undefined): UnanchoredOutput[] {
-	if (value === undefined) return [];
-	const text = value.trim();
-	if (ISO_DATE.test(text) && !Number.isNaN(Date.parse(text))) return [];
-	return [
-		{
-			status: "error",
-			message: (
-				<>
-					Expected an ISO 8601 date or date-time such as{" "}
-					<code>2023-04-01T00:00:00Z</code>
-				</>
-			),
-		},
-	];
-}
 
 /** Rule parts of an iCalendar recurrence rule such as FREQ=WEEKLY;BYDAY=MO */
 function _ruleParts(rule: string): Map<string, string> {

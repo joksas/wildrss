@@ -1,6 +1,6 @@
 import type { XML } from "@/lib/feed";
 import {
-	getTestGroupName,
+	TEST_GROUP_NAMES,
 	type Test,
 	type TestGroup,
 	type TestKey,
@@ -24,7 +24,7 @@ export function TestGroupDisplay({
 	return (
 		<section className="flex flex-col">
 			<h2 className="border-ink -mx-2 border-b-2 px-2 pb-2 font-serif text-xl leading-tight font-semibold">
-				{getTestGroupName(group)}
+				{TEST_GROUP_NAMES[group]}
 			</h2>
 			{groupTests.map((test) => (
 				<TestResultDisplay

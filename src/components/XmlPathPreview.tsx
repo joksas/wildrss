@@ -7,7 +7,6 @@ import {
 import { html } from "@tanstack/highlight/languages/html";
 import { type ReactNode, useMemo, useState } from "react";
 import { Button } from "react-aria-components";
-import { twMerge } from "tailwind-merge";
 import type { XML } from "@/lib/feed";
 import { formatInteger } from "@/lib/number";
 import type { Anchor } from "@/lib/tests/_index";
@@ -22,11 +21,9 @@ const COLLAPSED_LIMIT = 3;
 export function XmlPathPreview({
 	xml,
 	anchors,
-	className,
 }: {
 	xml: XML;
 	anchors: Anchor[];
-	className?: string;
 }) {
 	const [expanded, setExpanded] = useState(false);
 	const collapsible = anchors.length > COLLAPSED_LIMIT;
@@ -39,7 +36,7 @@ export function XmlPathPreview({
 	}, [xml, anchors, expanded]);
 
 	return (
-		<div className={twMerge("border-rule bg-paper-deep/50 border", className)}>
+		<div className="border-rule bg-paper-deep/50 border">
 			<pre
 				className={`overflow-y-auto px-3 py-2.5 font-mono text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap ${expanded ? "max-h-128" : ""}`}
 			>

@@ -1,85 +1,21 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
-import type { Path, TestOutput } from "./_index";
+import type { UnanchoredOutput } from "./_index";
+import { checkLanguageTag } from "./_language";
+import { plainText } from "./_testing";
 import {
 	checkAppleYes,
-	checkLanguageTag,
 	checkMimeType,
 	checkOption,
 	checkSchema,
-	mergeRepeatedOutputs,
 	TRUE_FALSE,
-	type UnanchoredOutput,
+	URI,
 	YES_NO,
-} from "./_utils";
-
-function descriptionPath(item: number): Path {
-	return [
-		["rss", 0],
-		["channel", 0],
-		["item", item],
-		["description", 0],
-	];
-}
-
-describe("mergeRepeatedOutputs", () => {
-	it("merges outputs that differ only in their anchors and keeps each anchor", () => {
-		const outputs: TestOutput[] = [0, 1].map((item) => ({
-			status: "warn",
-			message: "Description exceeds 10000 characters",
-			anchors: [
-				{
-					kind: "text",
-					path: descriptionPath(item),
-					note: `found ${10_001 + item} characters`,
-				},
-			],
-		}));
-		const merged = mergeRepeatedOutputs(outputs);
-		expect(merged).toHaveLength(1);
-		expect(merged[0].anchors).toEqual(
-			outputs.flatMap((output) => output.anchors),
-		);
-	});
-
-	it("keeps outputs apart when their status or message differs", () => {
-		const anchors: TestOutput["anchors"] = [
-			{ kind: "attribute", path: descriptionPath(0), name: "url" },
-		];
-		const merged = mergeRepeatedOutputs([
-			{ status: "error", message: "Not a valid web URL", anchors },
-			{ status: "warn", message: "Not a valid web URL", anchors },
-			{
-				status: "error",
-				message: (
-					<>
-						Not a valid <code>href</code>
-					</>
-				),
-				anchors,
-			},
-		]);
-		expect(merged).toHaveLength(3);
-	});
-
-	it("never merges feed-wide outputs, which have no anchors", () => {
-		const output: TestOutput = {
-			status: "info",
-			message: "Found 2",
-			anchors: [],
-		};
-		expect(mergeRepeatedOutputs([output, output])).toHaveLength(2);
-	});
-});
+} from "./_values";
 
 /** Plain text of each output message */
 function plain(outputs: UnanchoredOutput[]): string[] {
-	return outputs.map(({ message }) =>
-		message instanceof z.ZodError
-			? message.message
-			: renderToStaticMarkup(<span>{message}</span>).replace(/<[^>]+>/g, ""),
-	);
+	return outputs.map(plainText);
 }
 
 describe("checkMimeType", () => {
@@ -167,6 +103,15 @@ describe("aliases", () => {
 		]);
 	});
 
+	it("suggests nothing for a value named after an object property", () => {
+		expect(plain(checkSchema(YES_NO, "constructor"))).toEqual([
+			"Expected yes or no",
+		]);
+		expect(plain(checkMimeType("constructor"))).toEqual([
+			"Malformed MIME type",
+		]);
+	});
+
 	it("prefers an alias over the closest spelling", () => {
 		expect(
 			plain(
@@ -193,5 +138,19 @@ describe("aliases", () => {
 		expect(plain(checkLanguageTag("Hebrew"))).toEqual([
 			"Hebrew is well-formed, but its language code is not a known ISO 639 code - did you mean he?",
 		]);
+	});
+});
+
+describe("URI", () => {
+	it.each([
+		"https://a.test/post",
+		"magnet:?xt=urn:btih:abc",
+		"at://did:plc:pzznkrzajsaqev3ffamg3jnr/app.bsky.feed.post/3n5fvk7sna42q",
+	])("accepts %s", (value) => {
+		expect(checkSchema(URI, value)).toEqual([]);
+	});
+
+	it("rejects text without a scheme", () => {
+		expect(plain(checkSchema(URI, "a.test/post"))).toEqual(["Not a valid URI"]);
 	});
 });

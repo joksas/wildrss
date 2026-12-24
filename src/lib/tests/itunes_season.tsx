@@ -1,11 +1,8 @@
 import { formatInteger } from "../number";
 import type { Test, TestArgs } from "./_index";
-import {
-	checkSchema,
-	checkTagAtLevels,
-	ITEM_LEVELS,
-	NONZERO_INTEGER,
-} from "./_utils";
+import { ITEM_LEVELS } from "./_parents";
+import { checkTagAtLevels } from "./_tags";
+import { checkSchema, NONZERO_INTEGER } from "./_values";
 
 export default {
 	key: "itunes:season",

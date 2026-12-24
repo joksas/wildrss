@@ -1,14 +1,16 @@
 import * as z from "zod";
 import type { Test, TestArgs, TestOutput } from "./_index";
+import { CHANNEL_PATH, getChannel } from "./_parents";
 import { checkRemoteItems, MEDIUMS } from "./_remote_item";
-import { CHANNEL_PATH, checkSchema, checkTag } from "./_utils";
+import { checkTag } from "./_tags";
+import { checkSchema } from "./_values";
 
 export default {
 	key: "podcast:medium",
 	group: "podcast",
 	name: <code>&lt;podcast:medium&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
-		const channel = xml.rss?.at(0)?.channel?.at(0);
+		const channel = getChannel(xml);
 		if (!channel) return [];
 		const tags = channel["podcast:medium"];
 		const outputs = checkTag(tags, "podcast:medium", CHANNEL_PATH, {

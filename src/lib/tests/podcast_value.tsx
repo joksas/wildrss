@@ -1,24 +1,32 @@
 import * as z from "zod";
 import { parseDuration } from "../duration";
-import { isEmail } from "../email";
 import type { XML } from "../feed";
 import { formatInteger } from "../number";
-import type { Path, Test, TestArgs, TestOutput } from "./_index";
+import type {
+	Path,
+	Test,
+	TestArgs,
+	TestOutput,
+	UnanchoredOutput,
+} from "./_index";
+import { ALL_LEVELS, countTags, getParents } from "./_parents";
 import { checkRemoteItems } from "./_remote_item";
 import {
 	checkTag,
 	elementAnchors,
-	getParents,
 	lengthNote,
 	optionalTagAbsent,
-	type UnanchoredOutput,
-} from "./_utils";
+} from "./_tags";
+import { checkSchema, TRUE_FALSE_ANY_CASE } from "./_values";
 
 const KEYSEND_ADDRESS_LENGTH = 66;
 const RECIPIENT_TYPES = z.enum(["node", "lnaddress"]).meta({
 	aliases: { keysend: "node", "lightning address": "lnaddress" },
 });
-const BOOLEAN = z.stringbool({ truthy: ["true"], falsy: ["false"] });
+const PERCENTAGE = z
+	.string()
+	.trim()
+	.regex(/^-?\d+(?:\.\d+)?$/, "Expected a percentage such as 90");
 const VALUE_RECIPIENT = <code>&lt;podcast:valueRecipient&gt;</code>;
 const REMOTE_ITEM = <code>&lt;podcast:remoteItem&gt;</code>;
 
@@ -28,13 +36,7 @@ export default {
 	name: <code>&lt;podcast:value&gt;</code>,
 	test: async ({ xml }: TestArgs) => {
 		const outputs: TestOutput[] = [];
-		let numValues = 0;
-		for (const { level, tag, path } of getParents(xml, [
-			"channel",
-			"item",
-			"podcast:liveItem",
-		])) {
-			numValues += tag["podcast:value"]?.length ?? 0;
+		for (const { level, tag, path } of getParents(xml, ALL_LEVELS)) {
 			const duration =
 				level === "item"
 					? parseDuration(tag["itunes:duration"]?.at(0)?.["@text"])
@@ -49,7 +51,8 @@ export default {
 			);
 		}
 
-		if (numValues === 0) outputs.push(optionalTagAbsent("podcast:value"));
+		if (countTags(xml, "podcast:value", ALL_LEVELS) === 0)
+			outputs.push(optionalTagAbsent("podcast:value"));
 		return outputs;
 	},
 } satisfies Test;
@@ -160,7 +163,7 @@ function _checkRecipients(
 				requirement: "required",
 				schema: z.coerce.number().int().positive(),
 			},
-			{ name: "fee", requirement: "optional", schema: BOOLEAN },
+			{ name: "fee", requirement: "optional", schema: TRUE_FALSE_ANY_CASE },
 		],
 	});
 }
@@ -195,7 +198,7 @@ function _checkAddress(
 				note: lengthNote(address),
 			},
 		];
-	if (type === "lnaddress" && !isEmail(address))
+	if (type === "lnaddress" && !z.email().safeParse(address).success)
 		return [
 			{
 				status: "error",
@@ -314,9 +317,10 @@ function _checkStartTime(
 
 function _checkRemotePercentage(value: string | undefined): UnanchoredOutput[] {
 	if (value === undefined) return [];
-	const parsed = z.coerce.number().safeParse(value);
-	if (!parsed.success) return [{ status: "error", message: parsed.error }];
-	if (parsed.data < 0)
+	const problems = checkSchema(PERCENTAGE, value);
+	if (problems.length > 0) return problems;
+	const percentage = Number(value);
+	if (percentage < 0)
 		return [
 			{
 				status: "warn",
@@ -324,7 +328,7 @@ function _checkRemotePercentage(value: string | undefined): UnanchoredOutput[] {
 					"Remote percentage must be at least 0 - most apps will assume 0% in this case",
 			},
 		];
-	if (parsed.data > 100)
+	if (percentage > 100)
 		return [
 			{
 				status: "warn",
